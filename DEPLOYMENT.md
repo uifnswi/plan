@@ -2,7 +2,7 @@
 
 ## Supabase
 
-1. 무료 프로젝트를 만들고 PostgreSQL 마이그레이션을 이름 순서대로 모두 적용합니다. Supabase CLI를 사용한다면 이 폴더에서 `supabase init`으로 로컬 설정을 만들고 `supabase link --project-ref <ref>`, `supabase db push`를 실행합니다. 기존 데이터가 있는 프로젝트라면 먼저 별도 테스트 프로젝트에서 적용합니다. [마이그레이션 문서](https://supabase.com/docs/guides/deployment/database-migrations)
+1. 무료 프로젝트를 만들고 PostgreSQL 마이그레이션을 이름 순서대로 모두 적용합니다. Supabase CLI를 사용한다면 이 폴더에서 `supabase init`으로 로컬 설정을 만들고 `supabase link --project-ref <ref>`, `supabase db push --remote`를 실행합니다. CLI 3.8 기준으로 `--remote`가 없으면 로컬 DB를 대상으로 합니다. 기존 데이터가 있는 프로젝트라면 먼저 별도 테스트 프로젝트에서 적용합니다. [마이그레이션 문서](https://supabase.com/docs/guides/deployment/database-migrations)
 2. 로그인은 Google 계정만 씁니다. Supabase Auth에 Google OAuth 설정을 등록하고, 이메일 제공자와 신규 가입은 아래 [Google 전용 로그인](#google-전용-로그인)에 따라 끕니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
 3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
 4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 서비스 계정 JWT를 사용하며 YouTube API 키는 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
@@ -38,11 +38,12 @@
 3. 새 마이그레이션과 함수를 적용합니다. 두 명령 모두 기존 데이터를 지우지 않습니다.
 
    ```sh
-   npx supabase db push
+   npx supabase db push --remote --dry-run   # 적용할 목록만 본다
+   npx supabase db push --remote
    npx supabase functions deploy resource-metadata
    ```
 
-화면을 먼저 배포해도 기존 기능은 동작합니다. 마이그레이션 `202612310012` 전에는 파일 한도가 10MB이고 서버 용량이 표시되지 않습니다. 함수를 다시 배포하기 전에는 재생목록이 50개까지만 조회되고 교재 제목 검색은 되지 않습니다.
+화면을 먼저 배포해도 기존 기능은 동작합니다. 마이그레이션 `202612310012` 전에는 파일 한도가 10MB이고 서버 용량이 표시되지 않습니다. 함수를 다시 배포하기 전에는 재생목록이 50개까지만 조회되고 교재 제목 검색은 되지 않습니다. 운영 프로젝트에는 2026-12-31에 `202612310013`까지 적용하고 함수도 다시 배포했습니다.
 
 ## Cloudflare Pages
 
