@@ -1,7 +1,7 @@
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
 import { buildReport } from './report'
 import { clearCachedFiles } from './localFiles'
-import { clearPendingUploads, discardFiles, getStorageUsage, openFile, replaceFile } from './materialFiles'
+import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
 import { clearOffline, offlineEnabled } from './offline'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
@@ -161,6 +161,11 @@ export const supabaseRepository: PlannerRepository = {
       result(await db().from('materials').update({ content }).eq('id', id).select(materialFields).single()) as Material)
   },
   getMaterialFile: (material, options = {}) => openFile(material, options),
+  async recordPdfPages({ id, content }, pages) {
+    const { content: now } = await storedContent(id)
+    if (now?.type !== 'file' || content?.type !== 'file' || fileVersion(now) !== fileVersion(content)) return
+    result(await db().from('materials').update({ content: { ...now, pages } }).eq('id', id).select('id').single())
+  },
   getStorageUsage,
   async getReport(projectId, range) {
     const [tasks, subjects, settings, sessions] = await Promise.all([

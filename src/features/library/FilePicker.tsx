@@ -16,14 +16,29 @@ interface Props {
   file?: File
   deviceOnly: boolean
   disabled: boolean
-  onFile: (file: File | undefined) => void
+  /** PDF는 실제 쪽수를 함께 넘긴다. */
+  onFile: (file: File | undefined, pages?: number) => void
+  onChecking: (checking: boolean) => void
   onDeviceOnly: (deviceOnly: boolean) => void
 }
 
+/** 실제 쪽수. 앱에서 열 수 없는 PDF면 이유 */
+async function readPages(file: File): Promise<number | string> {
+  try {
+    const { countPages, pdfFailure } = await import('./pdf')
+    return await countPages(file).catch((error: unknown) => ({
+      password: '암호가 걸린 PDF예요. 암호를 푼 파일로 넣어 주세요.',
+      broken: '손상된 PDF라 쪽수를 읽을 수 없어요. 원본을 확인해 주세요.',
+      tool: 'PDF의 쪽수를 읽지 못했어요. 파일을 다시 골라 주세요.',
+    })[pdfFailure(error)])
+  } catch { return 'PDF 보기 도구를 불러오지 못했어요. 새로고침한 뒤 다시 골라 주세요.' }
+}
+
 /** 자료 파일과 저장할 곳을 고른다. */
-export function FilePicker({ current, file, deviceOnly, disabled, onFile, onDeviceOnly }: Props) {
+export function FilePicker({ current, file, deviceOnly, disabled, onFile, onChecking, onDeviceOnly }: Props) {
   const { data: usage } = useStorageUsage()
   const [error, setError] = useState<string>()
+  const [checking, setChecking] = useState(false)
   const refusal = isReal && file && !deviceOnly ? serverRefusal(file.size, usage) : null
   return (
     <div className="mt-2">
@@ -41,12 +56,20 @@ export function FilePicker({ current, file, deviceOnly, disabled, onFile, onDevi
           const picked = input.files?.[0]
           setError(undefined)
           onFile(undefined)
-          if (!picked) return
+          const watch = (on: boolean) => { setChecking(on); onChecking(on) }
+          if (!picked) return watch(false)
+          watch(true)
           const checked = await checkFile(picked).catch(() => '파일을 읽지 못했어요. 다시 골라 주세요.')
+          const pages = typeof checked !== 'string' && checked.type === 'application/pdf' ? await readPages(checked) : undefined
+          // 확인하는 동안 다른 파일을 골랐으면 그 파일만 따른다.
           if (input.files?.[0] !== picked) return
-          if (typeof checked === 'string') { input.value = ''; setError(checked) } else onFile(checked)
+          watch(false)
+          const problem = typeof checked === 'string' ? checked : typeof pages === 'string' ? pages : null
+          if (problem) { input.value = ''; setError(problem) }
+          else if (typeof checked !== 'string') onFile(checked, pages as number | undefined)
         }}
       />
+      {checking && <p role="status" className="mt-1.5 text-muted">파일을 확인하는 중이에요</p>}
       {error && <p role="alert" className="mt-1.5 text-danger">{error}</p>}
       {isReal && file && (
         <div className={`mt-3 ${disabled ? 'pointer-events-none opacity-45' : ''}`} inert={disabled}>

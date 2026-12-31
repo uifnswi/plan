@@ -71,6 +71,8 @@ export type MaterialContent =
       path?: string
       /** 서버에 올리지 않고 한 기기에만 둔 파일의 식별자 */
       local?: string
+      /** PDF에서 읽은 실제 쪽수 */
+      pages?: number
     }
   | { type: 'link'; url: string }
 

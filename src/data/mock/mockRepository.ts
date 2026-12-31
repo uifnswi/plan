@@ -112,9 +112,14 @@ export const mockRepository: PlannerRepository = {
     return patchIn<Material>(db.materials, id, patch)
   },
   deleteMaterial: (id) => { removeMaterials((m) => m.id === id); return reply(undefined) },
-  setMaterialFile: (id, file) => {
+  setMaterialFile: (id, file, options) => {
     files.set(id, file)
-    return patchIn<Material>(db.materials, id, { content: { type: 'file', name: file.name, mimeType: file.type } })
+    return patchIn<Material>(db.materials, id, { content: { type: 'file', name: file.name, mimeType: file.type, pages: options?.pages } })
+  },
+  recordPdfPages: ({ id }, pages) => {
+    const material = db.materials.find((m) => m.id === id)
+    if (material?.content?.type === 'file') material.content = { ...material.content, pages }
+    return reply(undefined)
   },
   getStorageUsage: async () => null,
   getMaterialFile: ({ id }) => {

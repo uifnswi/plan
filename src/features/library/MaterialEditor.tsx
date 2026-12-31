@@ -12,12 +12,14 @@ import { isMock } from '@/data'
 import type { Catalog } from '@/data/catalog'
 import { FileError, serverRefusal } from '@/data/fileRules'
 import { FileNotSaved, useDeleteMaterial, useSaveMaterial, useStorageUsage, useSubjects } from '@/data/hooks'
+import { isPdf, mustReenter, PAGE_UNIT } from '@/data/pages'
 import type { Material, MaterialContent, MaterialKind, MaterialSection } from '@/data/types'
 import { notify } from '@/lib/notify'
 import { applyBook, applyPlaylist, type Draft } from './applyCatalog'
 import { BookLookup } from './BookLookup'
 import { FilePicker } from './FilePicker'
 import { PlaylistLookup } from './PlaylistLookup'
+import { usePdfPages } from './usePdfPages'
 
 const kinds: Record<MaterialKind, { label: string; unit: string }> = {
   textbook: { label: '교재', unit: '쪽' },
@@ -47,6 +49,13 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const old = material?.content ?? null
   const [contentType, setContentType] = useState<ContentType>(old?.type ?? 'none')
   const [file, setFile] = useState<File>()
+  const [filePages, setFilePages] = useState<number>()
+  const [checking, setChecking] = useState(false)
+  // PDF가 있으면 전체 분량은 실제 쪽수다. 파일을 떼면 다시 직접 적는다.
+  const kept = usePdfPages(contentType === 'file' ? material : undefined)
+  const hasPdf = contentType === 'file' && (file ? file.type === 'application/pdf' : isPdf(old))
+  const pages = !hasPdf ? undefined : file ? filePages : kept.pages
+  const reenter = Boolean(material && pages && mustReenter(material, pages))
   const [deviceOnly, setDeviceOnly] = useState(false)
   const [progress, setProgress] = useState<number>()
   // 파일만 실패한 새 자료를 다시 저장할 때 자료가 두 개 생기지 않게 한다.
@@ -73,7 +82,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const draft = { title, source, total: totalUnits, rows }
   function applyFoundBook(book: Catalog) {
     // 쪽이 아닌 단위로 세는 자료에는 쪽수를 넣지 않는다.
-    const next = applyBook(draft, unit === '쪽' ? book : { ...book, total: undefined }, applied.current)
+    const next = applyBook(draft, !hasPdf && unit === '쪽' ? book : { ...book, total: undefined }, applied.current)
     fill(next)
     notify(next.rows === rows && book.sections?.length ? '책 정보를 넣었어요. 적어 둔 목차는 그대로 두었어요.' : '책 정보를 넣었어요. 저장하기 전에 확인해 주세요.')
   }
@@ -87,7 +96,8 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    const total = Number(f.get('total'))
+    const total = pages ?? (hasPdf && material ? material.total : Number(f.get('total')))
+    const completed = reenter ? Number(f.get('completed')) : Math.min(material?.completed ?? 0, total)
     const content: MaterialContent | null =
       contentType === 'link' ? { type: 'link', url: String(f.get('url')).trim() } : contentType === 'file' && old?.type === 'file' ? old : null
     const controller = new AbortController()
@@ -97,11 +107,11 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
       id: savedId,
       file: contentType === 'file' ? file : undefined,
       keepContent: contentType === 'file' && old?.type === 'file',
-      upload: { deviceOnly: deviceOnly && isReal, signal: controller.signal, onProgress: setProgress },
+      upload: { deviceOnly: deviceOnly && isReal, signal: controller.signal, onProgress: setProgress, pages: filePages },
       input: {
-        kind, unit: unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
+        kind, unit: pages ? PAGE_UNIT : hasPdf && material ? material.unit : unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
         source: source || kinds[kind].label,
-        completed: Math.min(material?.completed ?? 0, total),
+        completed,
         sections: rows.filter((r) => r.title.trim()).map((r) => ({ ...r, title: r.title.trim(), range: r.range.trim() })),
       },
     }, {
@@ -123,7 +133,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
         <fieldset>
           <legend className="font-medium">열어 볼 내용</legend>
           <FilterTabs label="내용 종류" options={contentOptions} value={contentType} onChange={setContentType} />
-          {contentType === 'file' && <FilePicker current={old} file={file} deviceOnly={deviceOnly} disabled={save.isPending} onFile={setFile} onDeviceOnly={setDeviceOnly} />}
+          {contentType === 'file' && <FilePicker current={old} file={file} deviceOnly={deviceOnly} disabled={save.isPending} onFile={(next, count) => { setFile(next); setFilePages(count) }} onChecking={setChecking} onDeviceOnly={setDeviceOnly} />}
           {contentType === 'link' && (
             <div className="mt-2">
               <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setSource(''); }} />
@@ -133,10 +143,21 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
         </fieldset>
         {isReal && bookLookup && <BookLookup onApply={applyFoundBook} />}
         {isReal && kind === 'youtube' && contentType === 'link' && <PlaylistLookup key={url} url={url.trim()} onApply={applyFoundList} />}
-        <div className="grid grid-cols-2 gap-3">
+        {hasPdf ? (
+          <div>
+            <p className="font-medium">전체 분량</p>
+            <p className="mt-1 text-item font-semibold" role="status">{pages ? `${pages}쪽` : kept.checking ? '쪽수를 확인하는 중이에요' : `${material?.total}${material?.unit}`}</p>
+            <p className="mt-1 text-caption text-muted">{pages ? 'PDF에서 읽은 쪽수예요. 파일을 바꾸면 다시 읽어요.' : kept.failed ? '파일을 열 수 없어 실제 쪽수를 확인하지 못했어요. 저장해 둔 분량을 그대로 둬요.' : 'PDF의 실제 쪽수로 바꿔 드려요.'}</p>
+          </div>
+        ) : <div className="grid grid-cols-2 gap-3">
           <Field label="전체 분량"><TextInput type="number" name="total" required min={1} inputMode="numeric" value={totalUnits} onChange={(event) => setTotalUnits(event.target.value)} /></Field>
           <Field label="단위"><TextInput required maxLength={4} value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
-        </div>
+        </div>}
+        {reenter && (
+          <Field label="실제로 공부한 쪽" hint={`이 PDF는 ${pages}쪽이에요. 지금 적혀 있는 완료 분량: ${material?.completed}${material?.unit}`}>
+            <TextInput type="number" name="completed" required min={0} max={pages} inputMode="numeric" />
+          </Field>
+        )}
         <fieldset>
           <legend className="mb-1.5 font-medium">목차</legend>
           <div className="space-y-2">
@@ -156,7 +177,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
         {busy && <Progress label={deviceOnly ? '이 기기에 저장하는 중이에요' : '파일을 올리는 중이에요'} ratio={progress} />}
         {failure && <p role="alert" className="text-danger">{failure}</p>}
         {busy && !deviceOnly && <Button variant="outline" className="w-full" onClick={() => uploading.current?.abort()}>올리기 멈추기</Button>}
-        <Button type="submit" size="lg" className="w-full" disabled={save.isPending || refused}>{material ? '저장하기' : '추가하기'}</Button>
+        <Button type="submit" size="lg" className="w-full" disabled={save.isPending || checking || refused}>{material ? '저장하기' : '추가하기'}</Button>
         {material && (
           <DeleteButton
             label="자료 삭제" warning={`${material.title}의 ${old?.type === 'file' ? '진도와 목차, 넣은 파일이' : '진도와 목차가'} 모두 사라져요. 캘린더의 일정은 남아요.`} pending={remove.isPending}
