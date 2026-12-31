@@ -10,11 +10,13 @@ import { Select } from '@/components/Select'
 import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { isMock } from '@/data'
+import { lookupCatalog, type Catalog } from '@/data/catalog'
 import { FileError, serverRefusal } from '@/data/fileRules'
 import { FileNotSaved, useDeleteMaterial, useSaveMaterial, useStorageUsage, useSubjects } from '@/data/hooks'
-import { lookupResourceMetadata } from '@/data/supabaseRepository'
 import type { Material, MaterialContent, MaterialKind, MaterialSection } from '@/data/types'
 import { notify } from '@/lib/notify'
+import { applyBook, type Draft } from './applyCatalog'
+import { BookLookup } from './BookLookup'
 import { FilePicker } from './FilePicker'
 
 const kinds: Record<MaterialKind, { label: string; unit: string }> = {
@@ -50,26 +52,31 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   useEffect(() => () => uploading.current?.abort(), [])
   const [title, setTitle] = useState(material?.title ?? '')
   const [url, setUrl] = useState(old?.type === 'link' ? old.url : '')
-  const [isbn, setIsbn] = useState('')
   const [totalUnits, setTotalUnits] = useState(String(material?.total ?? ''))
   const [source, setSource] = useState(material?.source ?? '')
-  const lookup = useMutation({ mutationFn: lookupResourceMetadata })
+  const lookup = useMutation({ mutationFn: lookupCatalog })
   const bookLookup = kind === 'textbook' || kind === 'workbook'
-  const lookupInput = bookLookup ? isbn : url
-  const metadata = lookup.variables === lookupInput ? lookup.data : undefined
+  const metadata = lookup.variables === url ? lookup.data : undefined
   const isReal = import.meta.env.VITE_DATA_SOURCE === 'supabase'
   const { data: usage } = useStorageUsage()
   const refused = Boolean(isReal && contentType === 'file' && file && !deviceOnly && serverRefusal(file.size, usage))
+  const applied = useRef<Draft>(undefined)
+  function fill(next: Draft) {
+    applied.current = next
+    setTitle(next.title)
+    setSource(next.source)
+    setTotalUnits(next.total)
+    setRows(next.rows)
+  }
+  const draft = { title, source, total: totalUnits, rows }
+  function applyFoundBook(book: Catalog) {
+    // 쪽이 아닌 단위로 세는 자료에는 쪽수를 넣지 않는다.
+    const next = applyBook(draft, unit === '쪽' ? book : { ...book, total: undefined }, applied.current)
+    fill(next)
+    notify(next.rows === rows && book.sections?.length ? '책 정보를 넣었어요. 적어 둔 목차는 그대로 두었어요.' : '책 정보를 넣었어요. 저장하기 전에 확인해 주세요.')
+  }
   function applyMetadata() {
-    if (!metadata) return
-    setTitle(metadata.title)
-    setSource(metadata.source)
-    const hasUnits = rows.some((row) => row.title.trim())
-    if (metadata.total && !hasUnits) setTotalUnits(String(metadata.total))
-    if (metadata.sections?.length && !hasUnits) {
-      setRows(metadata.sections.map((row) => ({ ...emptyRow(), ...row })))
-    }
-    if (metadata.sections?.length && hasUnits) notify('기존 목차를 유지했어요.')
+    if (metadata) fill(applyBook(draft, metadata, applied.current))
   }
   const edit = (id: string, patch: Partial<MaterialSection>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)))
 
@@ -120,11 +127,11 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
             </div>
           )}
         </fieldset>
-        {isReal && (bookLookup || (kind === 'youtube' && contentType === 'link')) && (
+        {isReal && bookLookup && <BookLookup onApply={applyFoundBook} />}
+        {isReal && kind === 'youtube' && contentType === 'link' && (
           <div className="space-y-2">
-            {bookLookup && <Field label="ISBN으로 교재 찾기"><TextInput value={isbn} maxLength={25} onChange={(event) => { setIsbn(event.target.value); lookup.reset() }} /></Field>}
-            <Button type="button" variant="outline" disabled={!lookupInput.trim() || lookup.isPending}
-              onClick={() => lookup.mutate(lookupInput)}>공개 자료 정보 조회</Button>
+            <Button type="button" variant="outline" disabled={!url.trim() || lookup.isPending}
+              onClick={() => lookup.mutate(url)}>공개 자료 정보 조회</Button>
             {metadata && <div className="space-y-2 border-y border-line py-2">
               <p className="font-medium">{metadata.title}</p>
               <p className="break-all text-caption text-muted">출처 {metadata.source}</p>

@@ -1,10 +1,15 @@
+import { isbn13 } from './books.ts'
+
 export interface CatalogUnit { title: string; range: string; durationSeconds?: number }
-export interface CatalogEntry { title: string; source: string; sections: CatalogUnit[]; total?: number; partial?: boolean }
+export interface CatalogEntry {
+  title: string; source: string; sections: CatalogUnit[]; total?: number; partial?: boolean
+  isbn?: string; author?: string; publisher?: string; cover?: string; providers?: string[]; korean?: 'ready' | 'unconfigured' | 'unavailable'
+}
 
 export function catalogTarget(input: unknown) {
   if (typeof input !== 'string' || input.length > 2048) return null
-  const isbn = input.replace(/[-\s]/g, '').toUpperCase()
-  if (/^(?:\d{9}[\dX]|\d{13})$/.test(isbn)) return { kind: 'book' as const, id: isbn }
+  const isbn = isbn13(input)
+  if (isbn) return { kind: 'book' as const, id: isbn }
   if (!URL.canParse(input)) return null
   const url = new URL(input)
   const host = url.hostname.replace(/^(www|m)\./, '')
@@ -24,22 +29,6 @@ export function playbackSeconds(value: unknown) {
   if (!match || !match.slice(1).some(Boolean)) return undefined
   const seconds = Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)
   return Number.isSafeInteger(seconds) ? seconds : undefined
-}
-
-export async function bookCatalog(isbn: string, read: Reader): Promise<CatalogEntry | null> {
-  const source = `https://openlibrary.org/isbn/${isbn}`
-  const book = await read(new URL(`${source}.json`))
-  const title = text(book.title)
-  if (!title) return null
-  const sections = objects(book.table_of_contents).slice(0, 200).flatMap((item) => {
-    const title = text(item.title)
-    return title ? [{ title, range: text(item.pagenum, 60) }] : []
-  })
-  return {
-    title, source, sections,
-    total: typeof book.number_of_pages === 'number' && Number.isInteger(book.number_of_pages) && book.number_of_pages > 0
-      ? book.number_of_pages : undefined,
-  }
 }
 
 const api = (method: string, query: Record<string,string>, key: string) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bookCatalog, catalogTarget, playbackSeconds, playlistCatalog } from '../supabase/functions/resource-metadata/catalog.ts'
+import { catalogTarget, playbackSeconds, playlistCatalog } from '../supabase/functions/resource-metadata/catalog.ts'
 
 test('recognizes ISBN and YouTube playlist inputs without accepting arbitrary URLs', () => {
   assert.deepEqual(catalogTarget('978-0-13-235088-4'), { kind: 'book', id: '9780132350884' })
@@ -8,13 +8,7 @@ test('recognizes ISBN and YouTube playlist inputs without accepting arbitrary UR
   assert.equal(catalogTarget('https://youtube.example/playlist?list=PL123456789'), null)
 })
 
-test('preserves edition metadata and does not invent chapter titles, pages or durations', async () => {
-  const item = await bookCatalog('9780132350884', async (url) => {
-    assert.equal(url.host, 'openlibrary.org')
-    return { title: 'Clean Code', table_of_contents: [{ title: 'Meaningful Names', pagenum: '17' }, {}] }
-  })
-  assert.deepEqual(item?.sections, [{ title: 'Meaningful Names', range: '17' }])
-  assert.equal(item?.total, undefined)
+test('reads only well-formed video durations', () => {
   assert.equal(playbackSeconds('PT1H2M3S'), 3723)
   assert.equal(playbackSeconds('PT'), undefined)
 })
