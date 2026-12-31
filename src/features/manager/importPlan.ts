@@ -9,10 +9,11 @@ export function readStudyPlan(text: string): NewTask[] {
   const input: unknown = JSON.parse(text)
   if (!Array.isArray(input) || input.length < 1 || input.length > 1000) throw new Error('일정 1~1,000개를 JSON 배열로 입력해 주세요.')
   return input.map((entry, index) => {
-    const { subjectId, materialId, date: day, startTime, title, scope, plannedMinutes } = entry ?? {}
+    const { subjectId, materialId, sectionId, date: day, startTime, title, scope, plannedMinutes } = entry ?? {}
     if (
       typeof subjectId !== 'string' || !uuid.test(subjectId) ||
       (materialId != null && (typeof materialId !== 'string' || !uuid.test(materialId))) ||
+      (sectionId != null && (!materialId || typeof sectionId !== 'string' || !sectionId.trim() || sectionId.length > 100)) ||
       typeof day !== 'string' || !date.test(day) || !Number.isFinite(Date.parse(day)) ||
       new Date(day).toISOString().slice(0, 10) !== day ||
       typeof startTime !== 'string' || !time.test(startTime) ||
@@ -20,6 +21,6 @@ export function readStudyPlan(text: string): NewTask[] {
       typeof scope !== 'string' || scope.length > 2000 ||
       !Number.isInteger(plannedMinutes) || plannedMinutes < 1 || plannedMinutes > 1440
     ) throw new Error(`${index + 1}번째 일정의 필드를 확인해 주세요.`)
-    return { subjectId, materialId: materialId ?? undefined, date: day, startTime, title, scope, plannedMinutes }
+    return { subjectId, materialId: materialId ?? undefined, ...(sectionId != null ? { sectionId } : {}), date: day, startTime, title, scope, plannedMinutes }
   })
 }

@@ -2,6 +2,7 @@ export interface ReportSession {
   taskId: string
   startedAt: string
   endedAt: string
+  creditedSeconds?: number | null
 }
 
 export interface ReportTimeEntry {
@@ -18,6 +19,7 @@ export function splitReportSession(session: ReportSession): ReportTimeEntry[] {
   const start = Date.parse(session.startedAt)
   const end = Date.parse(session.endedAt)
   const slices: ReportTimeEntry[] = []
+  const credited = session.creditedSeconds
 
   for (let cursor = start; cursor < end;) {
     const local = new Date(cursor)
@@ -26,9 +28,22 @@ export function splitReportSession(session: ReportSession): ReportTimeEntry[] {
     const boundary = new Date(cursor)
     boundary.setHours(startMinute < 720 ? 12 : startMinute < 1080 ? 18 : 24, 0, 0, 0)
     const next = Math.min(boundary.getTime(), end)
-    const seconds = Math.floor((next - start) / 1000) - Math.floor((cursor - start) / 1000)
+    const accumulated = (at: number) => credited == null
+      ? Math.floor((at - start) / 1000)
+      : Math.floor((at - start) / (end - start) * credited)
+    const seconds = accumulated(next) - accumulated(cursor)
     if (seconds > 0) slices.push({ taskId: session.taskId, date, startMinute, seconds })
     cursor = next
+  }
+
+  if (start === end && credited && Number.isFinite(start)) {
+    const local = new Date(start)
+    slices.push({
+      taskId: session.taskId,
+      date: `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`,
+      startMinute: local.getHours() * 60 + local.getMinutes(),
+      seconds: credited,
+    })
   }
 
   return slices

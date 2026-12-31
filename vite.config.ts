@@ -34,6 +34,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['/study-push.js'],
         // 글꼴은 100개 가까이로 나뉘어 있어 쓰인 것만 저장한다.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         globIgnores: ['pdfjs/**'],

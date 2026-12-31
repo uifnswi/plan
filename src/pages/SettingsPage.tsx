@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
@@ -7,7 +8,9 @@ import { Switch } from '@/components/Switch'
 import { authRepository, isMock } from '@/data'
 import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
 import { useTimer } from '@/features/timer/TimerProvider'
+import { offlineEnabled, readCompletions, setOfflineEnabled, writeOfflineQueries } from '@/data/offline'
 import { AvailabilityForm } from '@/features/manager/AvailabilityForm'
+import { PushControls } from '@/features/notifications/PushControls'
 import type { Settings } from '@/data/types'
 import { dateParts, shortDate, weekdayName } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -34,6 +37,8 @@ export function SettingsPage() {
   const today = useToday()
   const project = useActiveProject()
   const timer = useTimer()
+  const queryClient = useQueryClient()
+  const [offline, setOffline] = useState(() => Boolean(account?.id && offlineEnabled(account.id)))
   const { mutate: save } = useUpdateSettings()
   const [restDate, setRestDate] = useState('')
   const rest = settings.restWeekdays
@@ -82,7 +87,7 @@ export function SettingsPage() {
         </ul>
       </Section>
 
-      <Section id="alerts" title="알림" detail="지금은 선택만 저장돼요. 실제 알림은 아직 보내지 않아요.">
+      <Section id="alerts" title="알림" detail={account?.id ? '받을 알림을 골라 주세요. 이 기기의 푸시 설정에서 발송을 켤 수 있어요.' : '예시 모드에서는 선택만 표시돼요.'}>
         <ul>
           {alerts.map((a) => (
             <li key={a.key} className="flex items-center justify-between gap-5 border-b border-line py-3.5">
@@ -92,6 +97,9 @@ export function SettingsPage() {
           ))}
         </ul>
       </Section>
+      {account?.id && <Section id="push" title="이 기기의 푸시" detail="브라우저 권한을 허용하면 앱을 닫은 동안에도 알림을 받아요.">
+        <PushControls />
+      </Section>}
 
       <Section id="ai" title="ChatGPT 연결" detail="공식 연동 권한이 필요해요. AI 매니저에서 프롬프트를 복사해 계획을 가져올 수 있어요.">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -116,6 +124,22 @@ export function SettingsPage() {
           </div>
         )}
       </Section>
+      {account?.id && (
+        <Section id="offline" title="오프라인으로 보기" detail="이 기기에 열어 본 화면의 학습 정보를 저장해요. 오프라인에서 완료한 일정은 접속이 돌아오면 동기화돼요.">
+          <Switch label="이 기기에 오프라인 학습 정보 저장" checked={offline} onChange={(on) => {
+            if (!account.id) return
+            if (!on && readCompletions(account.id).length) {
+              notify('완료 기록을 동기화한 뒤 오프라인 저장을 끌 수 있어요.')
+              return
+            }
+            try {
+              setOfflineEnabled(account.id, on)
+              setOffline(on)
+              if (on) writeOfflineQueries(account.id, queryClient)
+            } catch { notify('이 브라우저에서 기기 저장소를 사용할 수 없어요.') }
+          }} />
+        </Section>
+      )}
     </div>
   )
 }

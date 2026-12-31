@@ -1,8 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
 import { buildReport } from './report'
+import { clearOffline, offlineEnabled } from './offline'
 import type { AuthRepository, PlannerRepository } from './repository'
-import type { FixedEvent, Material, NewTask, Settings, StudyTask, Subject } from './types'
+import type { BaekjoonProblem, FixedEvent, Material, MaterialSection, NewTask, Settings, StudyTask, Subject } from './types'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -17,11 +18,11 @@ function result<T extends { data: unknown; error: { message: string } | null }>(
   return data
 }
 
-const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan'
+const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
 const settingsFields = 'notifications,restWeekdays,restDates'
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const taskFields = 'id,subjectId,materialId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked'
+const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape'
@@ -104,6 +105,7 @@ export const supabaseRepository: PlannerRepository = {
   async updateTask(id, patch) {
     const changes = { ...patch }
     if ('materialId' in patch) Object.assign(changes, { materialId: patch.materialId ?? null })
+    if ('sectionId' in patch) Object.assign(changes, { sectionId: patch.sectionId ?? null })
     return task(result(await db().from('study_tasks').update(changes).eq('id', id).select(taskFields).single())!)
   },
   async deleteTask(id) {
@@ -132,9 +134,21 @@ export const supabaseRepository: PlannerRepository = {
       : request.eq('id', id)))
   },
   async listMaterials(projectId) {
-    const rows = await page((from, to) => db().from('materials').select(`${materialFields},subjects!inner(projectId)`)
-      .eq('subjects.projectId', projectId).order('id').range(from, to))
-    return rows.map(({ subjects: _subject, ...row }) => row as Material)
+    const [rows, completed] = await Promise.all([
+      page((from, to) => db().from('materials').select(`${materialFields},subjects!inner(projectId)`)
+        .eq('subjects.projectId', projectId).order('id').range(from, to)),
+      page((from, to) => db().from('study_tasks').select('materialId,sectionId,subjects!inner(projectId)')
+        .eq('subjects.projectId', projectId).eq('done', true).not('sectionId', 'is', null).order('id').range(from, to)),
+    ])
+    const byMaterial = new Map<string, Set<string>>()
+    for (const row of completed) {
+      if (!byMaterial.has(row.materialId)) byMaterial.set(row.materialId, new Set())
+      byMaterial.get(row.materialId)!.add(row.sectionId)
+    }
+    return rows.map(({ subjects: _subject, ...row }) => ({
+      ...row,
+      completedByTask: [...(byMaterial.get(row.id) ?? [])],
+    }) as Material)
   },
   async createMaterial(input) {
     return result(await db().from('materials').insert(input).select(materialFields).single()) as Material
@@ -162,8 +176,8 @@ export const supabaseRepository: PlannerRepository = {
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
       page((from, to) => db().from('subjects').select('id').eq('projectId', projectId).order('id').range(from, to)),
       supabaseRepository.getSettings(),
-      page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,study_tasks!inner(subjects!inner(projectId))')
-        .eq('study_tasks.subjects.projectId', projectId).not('ended_at', 'is', null).order('id').range(from, to)),
+      page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds,study_tasks!inner(subjects!inner(projectId))')
+        .eq('study_tasks.subjects.projectId', projectId).eq('kind', 'study').not('ended_at', 'is', null).order('id').range(from, to)),
     ])
     return buildReport(range, today(), tasks, subjects,
       (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions)
@@ -197,8 +211,8 @@ export const supabaseAuthRepository: AuthRepository = {
   async getAccount() {
     const session = result(await db().auth.getSession()).session
     if (!session) return null
-    const { user } = result(await db().auth.getUser())
-    return user ? { name: user.user_metadata.name ?? user.user_metadata.full_name ?? '', email: user.email ?? '' } : null
+    const user = !navigator.onLine && offlineEnabled(session.user.id) ? session.user : result(await db().auth.getUser()).user
+    return user ? { id: user.id, name: user.user_metadata.name ?? user.user_metadata.full_name ?? '', email: user.email ?? '' } : null
   },
   async signInWithGoogle() {
     result(await db().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } }))
@@ -210,22 +224,42 @@ export const supabaseAuthRepository: AuthRepository = {
     result(await db().auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: window.location.origin } }))
   },
   async signOut() {
+    const { data } = await db().auth.getSession()
+    try {
+      const registration = await navigator.serviceWorker.getRegistration()
+      const subscription = await registration?.pushManager?.getSubscription()
+      if (subscription) {
+        await db().from('push_subscriptions').delete().eq('endpoint', subscription.endpoint)
+        await subscription.unsubscribe()
+      }
+    } catch { /* Unsupported or expired push registration does not block account logout. */ }
     const { error } = await db().auth.signOut()
     if (error) throw error
+    if (data.session) clearOffline(data.session.user.id)
   },
 }
 
-export async function importStudyPlan(projectId: string, tasks: NewTask[], dailyMinutes: number) {
-  result(await db().rpc('import_study_plan', { project_id: projectId, entries: tasks, daily_minutes: dailyMinutes }))
+export async function importStudyPlan(projectId: string, tasks: NewTask[], dailyMinutes: number, from: string, to: string, replaceIds: string[] = []) {
+  result(await db().rpc('apply_study_plan', {
+    project_id: projectId, entries: tasks, daily_minutes: dailyMinutes, from_date: from, to_date: to, replace_ids: replaceIds,
+  }))
 }
 
 export async function getRunningTimer() {
-  const row = result(await db().from('study_sessions').select('task_id,started_at').is('ended_at', null).maybeSingle())
-  return row ? { taskId: row.task_id as string, startedAt: Date.parse(row.started_at) } : null
+  const row = result(await db().from('study_sessions').select('task_id,started_at,kind').is('ended_at', null).maybeSingle())
+  return row ? { taskId: row.task_id as string, startedAt: Date.parse(row.started_at), isBreak: row.kind === 'break' } : null
 }
 
-export async function controlTimer(action: 'start' | 'pause', taskId: string) {
+export async function controlTimer(action: 'start' | 'pause' | 'break', taskId: string) {
   result(await db().rpc('control_study_timer', { action, task: taskId }))
+}
+
+export const listTimerRecords = (taskId: string) => page((from, to) => db().from('study_sessions')
+  .select('id,kind,started_at,ended_at,credited_seconds').eq('task_id', taskId).not('ended_at', 'is', null)
+  .order('started_at', { ascending: false }).order('id').range(from, to))
+
+export async function correctTimerRecord(id: string, seconds: number, previous: number) {
+  result(await db().rpc('correct_study_session', { session_id: id, seconds, expected_seconds: previous }))
 }
 
 export async function replanMissedTasks(projectId: string, date: string): Promise<{ moved: number; unplaced: number }> {
@@ -237,10 +271,52 @@ export async function restoreReplan(id: string) {
 }
 
 export async function lookupResourceMetadata(url: string) {
-  const response = await db().functions.invoke<{ title: string; source: string }>('resource-metadata', { body: { url } })
-  if (response.error && 'context' in response.error && response.error.context instanceof Response && response.error.context.status === 429) {
-    throw new Error('자료 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.')
+  type Metadata = { title: string; source: string; sections?: Omit<MaterialSection, 'id' | 'done'>[]; total?: number; partial?: boolean }
+  const response = await db().functions.invoke<Metadata>('resource-metadata', { body: { url } })
+  if (response.error && 'context' in response.error && response.error.context instanceof Response) {
+    if (response.error.context.status === 429) throw new Error('자료 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.')
+    if (response.error.context.status === 501) throw new Error('재생목록 조회에는 운영자의 YouTube Data API 설정이 필요해요.')
   }
-  if (response.error || !response.data) throw new Error('공개 영상 제목을 확인하지 못했어요. 링크를 확인하거나 직접 입력해 주세요.')
+  if (response.error || !response.data) throw new Error('공개 자료 정보를 확인하지 못했어요. 링크나 ISBN을 확인하거나 직접 입력해 주세요.')
   return response.data
+}
+
+export const listBaekjoonProblems = (projectId: string) => page<BaekjoonProblem>((from, to) =>
+  db().from('baekjoon_problems').select('number,title,difficulty,category,url,solvedOn').eq('projectId', projectId)
+    .order('number').range(from, to))
+
+export async function saveBaekjoonProblem(projectId: string, data: Partial<Omit<BaekjoonProblem, 'url'>>, number?: number) {
+  const table = db().from('baekjoon_problems')
+  result(await (number === undefined
+    ? table.insert({ projectId, ...data })
+    : table.update(data).eq('projectId', projectId).eq('number', number)).select('number').single())
+}
+
+export async function deleteBaekjoonProblem(projectId: string, number: number) {
+  result(await db().from('baekjoon_problems').delete().eq('projectId', projectId).eq('number', number).select('number').single())
+}
+
+export async function syncTaskCompletion(taskId: string, date: string) {
+  const row = result(await db().from('study_tasks').update({ done: true, doneOn: date, loggedSeconds: 0 })
+    .eq('id', taskId).eq('done', false).select('id').maybeSingle())
+  if (row) return true
+  const existing = result(await db().from('study_tasks').select('done').eq('id', taskId).maybeSingle())
+  return Boolean(existing?.done)
+}
+
+export async function getPushPreference(endpoint: string) {
+  return result(await db().from('push_subscriptions').select('daily_time,weekly').eq('endpoint', endpoint).maybeSingle())
+}
+
+export async function savePushPreference(subscription: PushSubscription, dailyTime: string, weekly: boolean) {
+  const payload = subscription.toJSON()
+  result(await db().from('push_subscriptions').upsert({
+    endpoint: subscription.endpoint, p256dh: payload.keys?.p256dh, auth_key: payload.keys?.auth,
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    daily_time: dailyTime, weekly,
+  }))
+}
+
+export async function removePushPreference(endpoint: string) {
+  result(await db().from('push_subscriptions').delete().eq('endpoint', endpoint))
 }

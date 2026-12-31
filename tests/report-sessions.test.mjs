@@ -18,3 +18,10 @@ test('splits morning, afternoon and evening within one day', () => {
     [719, 60], [720, 21600], [1080, 60],
   ])
 })
+
+test('allocates corrected study seconds across the original dates', () => {
+  const startedAt = new Date(2027, 0, 21, 23, 59).toISOString()
+  const endedAt = new Date(2027, 0, 22, 0, 1).toISOString()
+  const result = splitReportSession({ taskId: 'task', startedAt, endedAt, creditedSeconds: 181 })
+  assert.deepEqual(result.map(({ date, seconds }) => [date, seconds]), [['2027-01-21', 90], ['2027-01-22', 91]])
+})

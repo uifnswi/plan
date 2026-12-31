@@ -8,6 +8,7 @@ import { isMock, repository } from '@/data'
 import { useAccount, useProjects, useToday } from '@/data/hooks'
 import { addDays } from '@/lib/date'
 import { routes } from './routes'
+import { OfflineGate } from './OfflineGate'
 
 export function AccountGate({ children }: { children: ReactNode }) {
   return isMock ? children : <RequireAccount>{children}</RequireAccount>
@@ -16,7 +17,8 @@ export function AccountGate({ children }: { children: ReactNode }) {
 function RequireAccount({ children }: { children: ReactNode }) {
   const account = useAccount()
   if (!account) return <Navigate to={routes.login.path} replace />
-  return <RequireProject>{children}</RequireProject>
+  const project = <RequireProject>{children}</RequireProject>
+  return account.id ? <OfflineGate key={account.id} id={account.id}>{project}</OfflineGate> : project
 }
 
 function RequireProject({ children }: { children: ReactNode }) {

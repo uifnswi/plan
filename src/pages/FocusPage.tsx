@@ -13,7 +13,7 @@ import { clock, duration } from '@/lib/date'
 export function FocusPage() {
   const tasks = useTodayTasks()
   const { byId } = useSubjects()
-  const { task, startedAt, hasRunningSession, start, pause, select, setDone } = useTimer()
+  const { task, startedAt, hasRunningSession, isBreak, startBreak, start, pause, select, setDone } = useTimer()
   const seconds = useStudiedSeconds(task)
   const navigate = useNavigate()
   if (!task) {
@@ -53,11 +53,12 @@ export function FocusPage() {
         <p className="mt-4 text-item">{task.scope}, {remaining > 0 ? `${duration(remaining)} 남음` : `계획한 ${duration(task.plannedMinutes)}을 채웠어요`}</p>
       </div>
 
-      <div className="flex items-center justify-center gap-3 pb-6">
+      <div className="flex flex-wrap items-center justify-center gap-3 pb-6">
         <Button size="lg" onClick={() => (running ? pause() : start())} className="min-w-44">
           {running ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
-          {running ? '일시정지' : seconds ? '이어서 하기' : '시작'}
+          {running ? '일시정지' : isBreak ? '휴식 끝내고 공부' : seconds ? '이어서 하기' : '시작'}
         </Button>
+        {running && startBreak && <Button variant="outline" onClick={startBreak}>휴식 시작</Button>}
         {!task.done && (
           <Button size="lg" variant="outline" onClick={() => { setDone(task.id, true); navigate(routes.today.path) }}><Check size={20} />공부 끝내기</Button>
         )}

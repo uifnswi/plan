@@ -2,17 +2,18 @@ import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@ta
 import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
+import { queueCompletion } from './offline'
 import type {
   FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportRange, Settings, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
 
-export const useToday = () => useSuspenseQuery(read(['today'], () => repository.getToday())).data
+export const useToday = () => useSuspenseQuery({ ...read(['today'], () => repository.getToday()), networkMode: 'always' }).data
 export const useProjects = () => useSuspenseQuery(read(['projects'], () => repository.listProjects())).data
 export const useActiveProject = () => useSuspenseQuery(read(['project', 'current'], () => repository.getCurrentProject())).data
 export const useSettings = () => useSuspenseQuery(read(['settings'], () => repository.getSettings())).data
-export const useAccount = () => useSuspenseQuery(read(['account'], () => authRepository.getAccount())).data
+export const useAccount = () => useSuspenseQuery({ ...read(['account'], () => authRepository.getAccount()), networkMode: 'always' }).data
 export const useAiConnection = () => useSuspenseQuery(read(['ai-connection'], () => repository.getAiConnection())).data
 export const useExampleRequests = () => useSuspenseQuery(read(['ai-examples'], () => repository.listExampleRequests())).data
 export const usePlanHistory = () => useSuspenseQuery(read(['plan-history'], () => repository.listPlanHistory())).data
@@ -62,6 +63,7 @@ function useSave<V, R>(save: (v: V) => Promise<R>, stale: string[], failure = '�
   const client = useQueryClient()
   return useMutation({
     mutationFn: save,
+    networkMode: 'always',
     onSuccess: () => Promise.all(stale.map((key) => client.invalidateQueries({ queryKey: [key] }))),
     onError: () => notify(failure),
   })
@@ -75,18 +77,30 @@ function useTaskMutation<V extends { id: string }>(
   const client = useQueryClient()
   return useMutation({
     mutationFn: save,
+    networkMode: 'always',
     onMutate: (v) => {
+      const saved = client.getQueriesData<StudyTask[]>({ queryKey: ['tasks'] })
+        .map(([key, tasks]) => ({ key, task: tasks?.find((task) => task.id === v.id) }))
       client.setQueriesData<StudyTask[]>({ queryKey: ['tasks'] }, (list) =>
         list?.flatMap((t) => (t.id === v.id ? (optimistic(t, v) ?? []) : t)),
       )
+      return saved
     },
     onSuccess: (_result, v) => {
       // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
       if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
       void client.invalidateQueries({ queryKey: ['report'] })
       void client.invalidateQueries({ queryKey: ['subjects'] })
+      void client.invalidateQueries({ queryKey: ['materials'] })
     },
-    onError: () => {
+    onError: (_error, v, saved) => {
+      for (const { key, task } of saved ?? []) {
+        if (!task) continue
+        client.setQueryData<StudyTask[]>(key, (entries) => {
+          if (!entries) return entries
+          return entries.some((entry) => entry.id === v.id) ? entries.map((entry) => entry.id === v.id ? task : entry) : [...entries, task]
+        })
+      }
       notify('저장하지 못해 원래대로 되돌렸어요. 다시 시도해 주세요.')
       return client.invalidateQueries({ queryKey: ['tasks'] })
     },
@@ -98,7 +112,13 @@ export function useSetTaskDone() {
   const today = useToday()
   const change = (done: boolean) => ({ done, doneOn: done ? today : null, loggedSeconds: 0 })
   return useTaskMutation(
-    (v: { id: string; done: boolean }) => repository.updateTask(v.id, change(v.done)),
+    async (v: { id: string; done: boolean }) => {
+      if (navigator.onLine || import.meta.env.VITE_DATA_SOURCE !== 'supabase') return repository.updateTask(v.id, change(v.done))
+      const account = await authRepository.getAccount()
+      if (!account?.id || !v.done) throw new Error('오프라인에서는 완료 표시만 저장할 수 있어요.')
+      queueCompletion(account.id, { taskId: v.id, date: today })
+      notify('완료 기록을 저장했어요. 온라인에서 동기화할게요.')
+    },
     (t, v) => ({ ...t, ...change(v.done) }),
   )
 }

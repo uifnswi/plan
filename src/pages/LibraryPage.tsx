@@ -9,6 +9,7 @@ import type { Material } from '@/data/types'
 import { MaterialDetail } from '@/features/library/MaterialDetail'
 import { MaterialEditor } from '@/features/library/MaterialEditor'
 import { Spine } from '@/features/library/Spine'
+import { BaekjoonProblems } from '@/features/library/BaekjoonProblems'
 
 type Filter = 'all' | 'book' | 'video' | 'coding' | 'custom'
 const groups: Record<Filter, { label: string; kinds: Material['kind'][] }> = {
@@ -43,6 +44,7 @@ export function LibraryPage() {
           <FilterTabs label="자료 종류" options={options} value={filter} onChange={setFilter} />
         </div>
       </div>
+      {filter === 'coding' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <BaekjoonProblems />}
       {shown.length === 0 && (
         <div className="mt-12 border-t border-ink pt-8">
           <p className="text-heading font-semibold">{materials.length ? '이 종류의 자료가 없어요' : '책장이 비어 있어요'}</p>

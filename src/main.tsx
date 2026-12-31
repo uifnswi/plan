@@ -52,7 +52,7 @@ const router = createBrowserRouter([
   },
 ])
 
-const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 } } })
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 }, mutations: { networkMode: 'always' } } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

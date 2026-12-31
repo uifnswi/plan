@@ -1,4 +1,5 @@
 import { Trash2 } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
@@ -9,9 +10,11 @@ import { SubjectShape } from '@/components/SubjectShape'
 import { TimePicker } from '@/components/TimePicker'
 import { useActiveProject, useCreateTask, useDeleteTask, useMaterials, useSubjects, useToday, useUpdateTask } from '@/data/hooks'
 import type { StudyTask, TaskSlot } from '@/data/types'
+import { importStudyPlan } from '@/data/supabaseRepository'
 import { useTimer } from '@/features/timer/TimerProvider'
+import { TimerRecords } from '@/features/timer/TimerRecords'
 import { StudyLog } from '@/features/today/StudyLog'
-import { duration, shortDate } from '@/lib/date'
+import { dateRange, duration, shortDate, daysBetween } from '@/lib/date'
 import { notify } from '@/lib/notify'
 
 /** 일정 추가와 수정에 함께 쓴다. */
@@ -25,6 +28,21 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
   const remove = useDeleteTask()
   const today = useToday()
   const [logging, setLogging] = useState(false)
+  const [subjectId, setSubjectId] = useState(task?.subjectId ?? subjects[0]?.id ?? '')
+  const [materialId, setMaterialId] = useState(task?.materialId ?? '')
+  const [sectionId, setSectionId] = useState(task?.sectionId ?? '')
+  const [repeat, setRepeat] = useState<'none' | 'day' | 'week'>('none')
+  const [repeatUntil, setRepeatUntil] = useState(project.endDate)
+  const client = useQueryClient()
+  const recurring = useMutation({
+    mutationFn: (input: Parameters<typeof importStudyPlan>[1]) => importStudyPlan(project.id, input, 1440, input[0]!.date, repeatUntil),
+    onSuccess: async () => {
+      await Promise.all(['tasks', 'subjects', 'report', 'plan-history'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      notify('반복 일정을 추가했어요.')
+      onClose()
+    },
+  })
+  const selected = materials.find((m) => m.id === materialId && m.subjectId === subjectId)
   const start = task ?? slot
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -34,7 +52,19 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
     const input = {
       subjectId: text('subjectId'), title: text('title'), scope: text('scope'), date: text('date'),
       startTime: text('startTime'), plannedMinutes: Number(f.get('plannedMinutes')), materialId: text('materialId') || undefined,
-      ...(import.meta.env.VITE_DATA_SOURCE === 'supabase' ? { locked: f.has('locked') } : {}),
+      ...(import.meta.env.VITE_DATA_SOURCE === 'supabase'
+        ? { locked: f.has('locked'), sectionId: selected?.sections.some((section) => section.id === sectionId) ? sectionId : undefined }
+        : {}),
+    }
+    if (!task && repeat !== 'none') {
+      if (daysBetween(input.date, repeatUntil) < 0 || daysBetween(input.date, repeatUntil) > 365) {
+        notify('반복 기간은 시작일부터 최대 365일까지 선택해 주세요.')
+        return
+      }
+      recurring.mutate(dateRange(input.date, repeatUntil)
+        .filter((_, index) => repeat === 'day' || index % 7 === 0)
+        .map((date) => ({ ...input, date })))
+      return
     }
     if (task) update.mutate({ id: task.id, patch: input })
     else create.mutate(input, { onSuccess: () => notify('일정을 추가했어요') })
@@ -58,18 +88,26 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
           <Button variant="quiet" className="-mr-3 !px-3" onClick={() => setLogging(true)}>기록 고치기</Button>
         </div>
       )}
+      {task && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <TimerRecords taskId={task.id} />}
       <form onSubmit={submit} className="space-y-5">
         <Field label="과목">
-          <Select name="subjectId" defaultValue={task?.subjectId} options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} />
+          <Select name="subjectId" value={subjectId} onChange={(value) => { setSubjectId(value); setMaterialId(''); setSectionId('') }}
+            options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} />
         </Field>
         <Field label="할 공부"><TextInput name="title" required defaultValue={task?.title} placeholder="예: Part 5 관계사" /></Field>
         <Field label="범위"><TextInput name="scope" defaultValue={task?.scope} placeholder="예: 142~158쪽" /></Field>
         <Field label="자료">
           <Select
-            name="materialId" defaultValue={task?.materialId ?? ''}
-            options={[{ value: '', label: '연결 안 함' }, ...materials.map((m) => ({ value: m.id, label: m.title, detail: byId(m.subjectId).name }))]}
+            name="materialId" value={materialId} onChange={(value) => { setMaterialId(value); setSectionId('') }}
+            options={[{ value: '', label: '연결 안 함' }, ...materials.filter((m) => m.subjectId === subjectId).map((m) => ({ value: m.id, label: m.title, detail: byId(m.subjectId).name }))]}
           />
         </Field>
+        {import.meta.env.VITE_DATA_SOURCE === 'supabase' && !!selected?.sections.length && (
+          <Field label="단원 또는 강의">
+            <Select value={selected.sections.some((section) => section.id === sectionId) ? sectionId : ''} onChange={setSectionId}
+              options={[{ value: '', label: '연결 안 함' }, ...selected.sections.map((section) => ({ value: section.id, label: section.title }))]} />
+          </Field>
+        )}
         <Field label="날짜"><DatePicker name="date" required period={project} defaultValue={start?.date} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="시작"><TimePicker name="startTime" required defaultValue={start?.startTime} /></Field>
@@ -78,8 +116,17 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
         {import.meta.env.VITE_DATA_SOURCE === 'supabase' && <label className="flex items-center gap-2">
           <input type="checkbox" name="locked" defaultChecked={task?.locked} />자동 재조정에서 이 일정 잠그기
         </label>}
+        {!task && import.meta.env.VITE_DATA_SOURCE === 'supabase' && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="반복"><Select value={repeat} onChange={setRepeat} options={[
+              { value: 'none', label: '반복 안 함' }, { value: 'day', label: '매일' }, { value: 'week', label: '매주' },
+            ]} /></Field>
+            {repeat !== 'none' && <Field label="반복 종료일"><DatePicker period={project} value={repeatUntil} onChange={setRepeatUntil} required /></Field>}
+          </div>
+        )}
+        {recurring.isError && <p role="alert" className="text-danger">반복 일정을 추가하지 못했어요. 휴식일, 기존 일정과 공부 가능 시간을 확인해 주세요.</p>}
         <div className="flex gap-2 pt-3">
-          <Button type="submit" size="lg" className="flex-1">{task ? '저장하기' : '추가하기'}</Button>
+          <Button type="submit" size="lg" className="flex-1" disabled={recurring.isPending}>{task ? '저장하기' : '추가하기'}</Button>
           {task && <Button variant="outline" size="lg" onClick={() => toggleDone(task)}>{task.done ? '완료 취소' : '완료'}</Button>}
         </div>
         {task && (

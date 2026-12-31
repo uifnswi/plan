@@ -11,6 +11,8 @@ interface Timer {
   task: StudyTask | null
   startedAt: number | null
   hasRunningSession: boolean
+  isBreak?: boolean
+  startBreak?: () => void
   select: (taskId: string) => void
   start: (taskId?: string) => void
   pause: () => void
@@ -36,16 +38,17 @@ function ServerTimerProvider({ children }: { children: ReactNode }) {
   const activeId = running.data?.taskId
   const task = tasks.find((entry) => entry.id === (activeId ?? selectedId)) ??
     tasks.find((entry) => !entry.done) ?? tasks.at(-1) ?? null
-  const startedAt = activeId === task?.id ? running.data?.startedAt ?? null : null
+  const isBreak = activeId === task?.id && Boolean(running.data?.isBreak)
+  const startedAt = activeId === task?.id && !isBreak ? running.data?.startedAt ?? null : null
 
   const command = useMutation({
     scope: { id: 'study-timer' },
-    mutationFn: async ({ action, taskId, previous }: { action: 'start' | 'pause'; taskId: string; previous?: string }) => {
+    mutationFn: async ({ action, taskId, previous }: { action: 'start' | 'pause' | 'break'; taskId: string; previous?: string }) => {
       if (previous && previous !== taskId) await controlTimer('pause', previous)
       await controlTimer(action, taskId)
     },
     onSettled: async () => {
-      await Promise.all([queryKey[0]!, 'tasks', 'report'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      await Promise.all([queryKey[0]!, 'tasks', 'report', 'timer-records'].map((key) => client.invalidateQueries({ queryKey: [key] })))
     },
     onError: () => notify('타이머를 변경하지 못했어요. 실행 중인 타이머와 네트워크를 확인해 주세요.'),
   })
@@ -61,6 +64,9 @@ function ServerTimerProvider({ children }: { children: ReactNode }) {
     setSelected(id)
     command.mutate({ action: 'start', taskId: id, previous: activeId })
   }
+  const startBreak = () => {
+    if (task && activeId === task.id && !isBreak && !command.isPending) command.mutate({ action: 'break', taskId: task.id })
+  }
   const setDone = (id: string, done: boolean) => {
     if (command.isPending) return
     if (id === activeId) command.mutate({ action: 'pause', taskId: id }, { onSuccess: () => saveDone({ id, done }) })
@@ -68,7 +74,7 @@ function ServerTimerProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), select, start, pause, setDone }}>
+    <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), isBreak, startBreak, select, start, pause, setDone }}>
       <ReplanOnVisit />
       {children}
     </TimerContext>

@@ -11,6 +11,7 @@ export interface Project {
   status: 'active' | 'completed'
   availableMinutes?: number[] | null
   autoReplan?: boolean
+  dailyProblemMinimum?: number
 }
 
 export interface Subject {
@@ -34,6 +35,7 @@ export interface StudyTask {
   id: string
   subjectId: SubjectId
   materialId?: string
+  sectionId?: string
   date: string
   startTime: string
   title: string
@@ -56,6 +58,7 @@ export interface MaterialSection {
   title: string
   range: string
   done: boolean
+  durationSeconds?: number
 }
 
 /** 앱에서 열어 볼 내용. 파일의 본문은 getMaterialFile로 따로 받는다. */
@@ -74,6 +77,7 @@ export interface Material {
   total: number
   completed: number
   sections: MaterialSection[]
+  completedByTask?: string[]
   content: MaterialContent | null
 }
 
@@ -97,9 +101,18 @@ export interface FixedEvent {
 export type NewTask = Omit<StudyTask, 'id' | 'studiedSeconds' | 'done' | 'doneOn' | 'loggedSeconds'>
 export type TaskPatch = Partial<NewTask & Pick<StudyTask, 'done' | 'doneOn' | 'loggedSeconds'>>
 export type NewFixedEvent = Omit<FixedEvent, 'id' | 'repeatId'>
-export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate' | 'availableMinutes' | 'autoReplan'>
+export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate' | 'availableMinutes' | 'autoReplan' | 'dailyProblemMinimum'>
+
+export interface BaekjoonProblem {
+  number: number
+  title: string
+  difficulty: string
+  category: string
+  url: string
+  solvedOn: string | null
+}
 export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress'>
-export type NewMaterial = Omit<Material, 'id'>
+export type NewMaterial = Omit<Material, 'id' | 'completedByTask'>
 
 export interface Settings {
   notifications: { exam: boolean; schedule: boolean; missed: boolean; replan: boolean }
@@ -109,7 +122,7 @@ export interface Settings {
   restDates: string[]
 }
 
-export interface Account { name: string; email: string }
+export interface Account { id?: string; name: string; email: string }
 
 export type ReportRange = 'day' | 'week' | 'month'
 export interface TimePair { plannedMinutes: number; studiedMinutes: number }

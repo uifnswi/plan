@@ -27,8 +27,7 @@ const contentOptions: { value: ContentType; label: string }[] = [
   { value: 'none', label: '없음' }, { value: 'file', label: '파일' }, { value: 'link', label: '링크' },
 ]
 const readable = (file: File) => file.type === 'application/pdf' || file.type.startsWith('image/')
-const emptyRow = (rows: MaterialSection[]): MaterialSection =>
-  ({ id: String(Math.max(-1, ...rows.map((r) => Number(r.id) || 0)) + 1), title: '', range: '', done: false })
+const emptyRow = (): MaterialSection => ({ id: crypto.randomUUID(), title: '', range: '', done: false })
 
 /** 자료 추가와 수정에 함께 쓴다. */
 export function MaterialEditor({ material, onClose, onSaved }: { material?: Material; onClose: () => void; onSaved: (m: Material) => void }) {
@@ -37,14 +36,31 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const remove = useDeleteMaterial()
   const [kind, setKind] = useState<MaterialKind>(material?.kind ?? 'textbook')
   const [unit, setUnit] = useState(material?.unit ?? kinds.textbook.unit)
-  const [rows, setRows] = useState<MaterialSection[]>(() => (material?.sections.length ? material.sections : [emptyRow([])]))
+  const [rows, setRows] = useState<MaterialSection[]>(() => (material?.sections.length ? material.sections : [emptyRow()]))
   const old = material?.content ?? null
   const [contentType, setContentType] = useState<ContentType>(old?.type ?? 'none')
   const [file, setFile] = useState<File>()
   const [title, setTitle] = useState(material?.title ?? '')
   const [url, setUrl] = useState(old?.type === 'link' ? old.url : '')
+  const [isbn, setIsbn] = useState('')
+  const [totalUnits, setTotalUnits] = useState(String(material?.total ?? ''))
+  const [source, setSource] = useState(material?.source ?? '')
   const lookup = useMutation({ mutationFn: lookupResourceMetadata })
-  const metadata = lookup.variables === url ? lookup.data : undefined
+  const bookLookup = kind === 'textbook' || kind === 'workbook'
+  const lookupInput = bookLookup ? isbn : url
+  const metadata = lookup.variables === lookupInput ? lookup.data : undefined
+  const isReal = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+  function applyMetadata() {
+    if (!metadata) return
+    setTitle(metadata.title)
+    setSource(metadata.source)
+    const hasUnits = rows.some((row) => row.title.trim())
+    if (metadata.total && !hasUnits) setTotalUnits(String(metadata.total))
+    if (metadata.sections?.length && !hasUnits) {
+      setRows(metadata.sections.map((row) => ({ ...emptyRow(), ...row })))
+    }
+    if (metadata.sections?.length && hasUnits) notify('기존 목차를 유지했어요.')
+  }
   const edit = (id: string, patch: Partial<MaterialSection>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)))
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -58,8 +74,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
       file: contentType === 'file' ? file : undefined,
       input: {
         kind, unit: unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
-        source: (kind === 'youtube' && content?.type === 'link' ? metadata?.source : undefined) ??
-          (material && material.kind === kind && (old?.type !== 'link' || (content?.type === 'link' && old.url === content.url)) ? material.source : kinds[kind].label),
+        source: source || kinds[kind].label,
         completed: Math.min(material?.completed ?? 0, total),
         sections: rows.filter((r) => r.title.trim()).map((r) => ({ ...r, title: r.title.trim(), range: r.range.trim() })),
       },
@@ -69,7 +84,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   return (
     <Sheet title={material ? '자료 수정' : '자료 추가'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-5">
-        <Field label="종류"><Select value={kind} onChange={(k) => { setKind(k); setUnit(kinds[k].unit) }} options={(Object.keys(kinds) as MaterialKind[]).map((k) => ({ value: k, label: kinds[k].label }))} /></Field>
+        <Field label="종류"><Select value={kind} onChange={(k) => { setKind(k); setUnit(kinds[k].unit); setSource(''); lookup.reset() }} options={(Object.keys(kinds) as MaterialKind[]).map((k) => ({ value: k, label: kinds[k].label }))} /></Field>
         <Field label="이름"><TextInput name="title" required maxLength={isMock ? 20 : 300} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
         <Field label="과목"><Select name="subjectId" defaultValue={material?.subjectId} options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} /></Field>
         <fieldset>
@@ -91,35 +106,43 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
           )}
           {contentType === 'link' && (
             <div className="mt-2">
-              <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" value={url} disabled={lookup.isPending} onChange={(event) => { setUrl(event.target.value); lookup.reset() }} />
+              <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" value={url} disabled={lookup.isPending} onChange={(event) => { setUrl(event.target.value); setSource(''); lookup.reset() }} />
               <p className="mt-1.5 text-caption text-muted">유튜브 영상과 재생목록은 앱 안에서, 다른 사이트는 새 창에서 열려요.</p>
-              {kind === 'youtube' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && (
-                <div className="mt-2 space-y-2">
-                  <Button type="button" variant="outline" disabled={!url.trim() || lookup.isPending}
-                    onClick={() => lookup.mutate(url, { onSuccess: (data) => setTitle(data.title) })}>공개 영상 제목 불러오기</Button>
-                  {metadata && <p className="break-all text-caption text-muted">출처 {metadata.source}</p>}
-                  {lookup.isError && <p role="alert" className="text-danger">{lookup.error.message}</p>}
-                </div>
-              )}
             </div>
           )}
         </fieldset>
+        {isReal && (bookLookup || (kind === 'youtube' && contentType === 'link')) && (
+          <div className="space-y-2">
+            {bookLookup && <Field label="ISBN으로 교재 찾기"><TextInput value={isbn} maxLength={25} onChange={(event) => { setIsbn(event.target.value); lookup.reset() }} /></Field>}
+            <Button type="button" variant="outline" disabled={!lookupInput.trim() || lookup.isPending}
+              onClick={() => lookup.mutate(lookupInput)}>공개 자료 정보 조회</Button>
+            {metadata && <div className="space-y-2 border-y border-line py-2">
+              <p className="font-medium">{metadata.title}</p>
+              <p className="break-all text-caption text-muted">출처 {metadata.source}</p>
+              <p className="text-caption text-muted">{metadata.sections?.length ? `확인된 항목 ${metadata.sections.length}개` : '확인된 목차 또는 강의 항목이 없어요.'}{metadata.partial && ' · 일부 항목만 조회됐어요.'}</p>
+              <Button type="button" variant="outline" onClick={applyMetadata}>편집 화면에 반영</Button>
+            </div>}
+            {lookup.isError && <p role="alert" className="text-danger">{lookup.error.message}</p>}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="전체 분량"><TextInput type="number" name="total" required min={1} inputMode="numeric" defaultValue={material?.total} /></Field>
+          <Field label="전체 분량"><TextInput type="number" name="total" required min={1} inputMode="numeric" value={totalUnits} onChange={(event) => setTotalUnits(event.target.value)} /></Field>
           <Field label="단위"><TextInput required maxLength={4} value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
         </div>
         <fieldset>
           <legend className="mb-1.5 font-medium">목차</legend>
           <div className="space-y-2">
             {rows.map((r, i) => (
-              <div key={r.id} className="flex gap-2">
+              <div key={r.id} className="flex flex-wrap gap-2 sm:flex-nowrap">
                 <TextInput aria-label={`${i + 1}번째 제목`} placeholder="제목" value={r.title} onChange={(e) => edit(r.id, { title: e.target.value })} />
                 <TextInput aria-label={`${i + 1}번째 범위`} placeholder="범위" value={r.range} onChange={(e) => edit(r.id, { range: e.target.value })} className="!w-28 shrink-0" />
+                {r.durationSeconds !== undefined && <TextInput type="number" min={0} aria-label={`${i + 1}번째 재생시간(초)`}
+                  value={r.durationSeconds} onChange={(event) => edit(r.id, { durationSeconds: Number(event.target.value) })} className="!w-20 shrink-0" />}
                 <Button variant="quiet" size="icon" aria-label={`${i + 1}번째 목차 삭제`} onClick={() => setRows(rows.filter((x) => x !== r))}><X size={18} /></Button>
               </div>
             ))}
           </div>
-          <Button variant="quiet" className="mt-1 -ml-4" onClick={() => setRows([...rows, emptyRow(rows)])}><Plus size={18} />목차 추가</Button>
+          <Button variant="quiet" className="mt-1 -ml-4" onClick={() => setRows([...rows, emptyRow()])}><Plus size={18} />목차 추가</Button>
         </fieldset>
         <Button type="submit" size="lg" className="w-full" disabled={save.isPending || lookup.isPending}>{material ? '저장하기' : '추가하기'}</Button>
         {material && (
