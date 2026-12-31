@@ -1,11 +1,12 @@
-import { Check } from 'lucide-react'
+import { Check, Play } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import { useUpdateMaterial } from '@/data/hooks'
 import type { Material, Subject } from '@/data/types'
 import { colorVar } from '@/lib/colors'
 import { notify } from '@/lib/notify'
-import { clock } from '@/lib/date'
+import { clock, duration } from '@/lib/date'
+import { totalSeconds } from './applyCatalog'
 
 export function ProgressForm({ material: m }: { material: Material }) {
   const update = useUpdateMaterial()
@@ -30,18 +31,19 @@ export function Contents({ material: m, subject }: { material: Material; subject
   const completed = (s: Material['sections'][number]) => s.done || linked.has(s.id)
   const next = m.sections.find((s) => !completed(s))
   const count = m.sections.filter(completed).length
+  const seconds = totalSeconds(m.sections)
   return (
     <div>
       <h2 className="border-b border-ink pb-3 text-item font-semibold">목차</h2>
-      {m.sections.length > 0 && <p className="py-2 text-caption text-muted">{m.sections.length}개 중 {count}개 완료 · {Math.round(count / m.sections.length * 100)}%</p>}
+      {m.sections.length > 0 && <p className="py-2 text-caption text-muted">{m.sections.length}개 중 {count}개 완료, {Math.round(count / m.sections.length * 100)}%{seconds > 0 && `. 전체 ${duration(Math.round(seconds / 60))}`}</p>}
       {m.sections.length === 0 && <p className="py-4 text-muted">목차를 적지 않은 자료예요.</p>}
       <ol>
         {m.sections.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} className="flex border-b border-line hover:border-ink">
             <button
               type="button" role="checkbox" aria-checked={completed(s)} aria-label={`${s.title} 완료`} disabled={linked.has(s.id)}
               onClick={() => update.mutate({ id: m.id, patch: { sections: m.sections.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)) } })}
-              className="flex w-full items-center gap-4 border-b border-line py-4 text-left hover:border-ink"
+              className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left"
             >
               <span className={`grid size-6 shrink-0 place-items-center rounded-full border ${completed(s) ? 'border-ink bg-ink text-paper' : 'border-ink/50'}`}>{completed(s) && <Check size={15} strokeWidth={2.5} />}</span>
               <span className={`flex-1 ${completed(s) ? 'text-muted' : s === next ? 'font-semibold' : ''}`}>
@@ -49,6 +51,7 @@ export function Contents({ material: m, subject }: { material: Material; subject
               </span>
               <span className="shrink-0 text-muted">{[linked.has(s.id) ? '일정 완료' : s.range, s.durationSeconds === undefined ? '' : clock(s.durationSeconds)].filter(Boolean).join(' · ')}</span>
             </button>
+            {s.url && <a href={s.url} target="_blank" rel="noreferrer" aria-label={`${s.title} 유튜브에서 보기`} className="grid w-11 shrink-0 place-items-center text-muted hover:text-ink"><Play size={18} /></a>}
           </li>
         ))}
       </ol>

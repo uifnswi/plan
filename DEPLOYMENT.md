@@ -9,6 +9,23 @@
 5. 재생목록·재생시간이 필요하면 Google Cloud에서 YouTube Data API v3 전용으로 제한된 키를 발급하고 Supabase Edge Function Secrets에 `YOUTUBE_DATA_API_KEY`를 추가합니다. 이 단계는 선택 사항입니다. Google Cloud에서 무료 할당량을 유지하고 한도 상향·유료 전환은 직접 승인합니다. [YouTube Data API 시작하기](https://developers.google.com/youtube/data/getting-started)
 6. Supabase 기본 메일러는 조직 팀 이메일만 보낼 수 있어 공개 이메일 가입에는 자체 SMTP가 필요합니다. 추가 결제 없이 두 계정으로 검증하려면 Google 로그인을 설정하거나, Supabase Auth 대시보드에서 테스트용 고유 계정을 두 개 직접 만듭니다. [Supabase 메일러 제한](https://supabase.com/docs/guides/auth/auth-smtp)
 
+## 교재 조회와 파일 한도
+
+1. 국내 교재를 찾으려면 [국립중앙도서관 Open API](https://www.nl.go.kr/NL/contents/N31101020000.do)에서 인증키를 신청합니다. 키는 저장소에 넣지 말고 Supabase Secrets에만 등록합니다. 키가 없어도 Open Library 조회는 동작합니다.
+
+   ```sh
+   npx supabase secrets set NLK_API_KEY=발급받은키
+   ```
+2. Supabase 대시보드의 Storage 설정에서 전체 파일 크기 한도가 50 MB인지 확인합니다. 버킷 한도는 이 값보다 클 수 없고, 무료 플랜의 최대값도 50 MB입니다. [파일 크기 한도](https://supabase.com/docs/guides/storage/uploads/file-limits)
+3. 새 마이그레이션과 함수를 적용합니다. 두 명령 모두 기존 데이터를 지우지 않습니다.
+
+   ```sh
+   npx supabase db push
+   npx supabase functions deploy resource-metadata
+   ```
+
+화면을 먼저 배포해도 기존 기능은 동작합니다. 마이그레이션 `202612310012` 전에는 파일 한도가 10MB이고 서버 용량이 표시되지 않습니다. 함수를 다시 배포하기 전에는 재생목록이 50개까지만 조회되고 교재 제목 검색은 되지 않습니다.
+
 ## Cloudflare Pages
 
 Pages에 GitHub 저장소를 연결하고 Node.js 22, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)

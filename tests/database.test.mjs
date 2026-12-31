@@ -39,6 +39,7 @@ test('migrations enforce account isolation and validate plan imports atomically'
   await db.exec(await migration('202612310009_timer_records.sql'))
   await db.exec(await migration('202612310010_catalog_cache.sql'))
   await db.exec(await migration('202612310011_web_push.sql'))
+  await db.exec(await migration('202612310013_catalog_cache_size.sql'))
   await db.query('insert into auth.users values ($1), ($2)', [alice, bob])
   await db.exec('set role authenticated')
   const login = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id])

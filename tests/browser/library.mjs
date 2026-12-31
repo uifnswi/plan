@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { build, preview } from 'vite'
 
-// 실제 Supabase 대신 메모리 서버로 업로드, 열람, 기기 저장, 로그아웃을 확인한다.
+// 실제 Supabase 대신 메모리 서버로 업로드, 열람, 기기 저장, 로그아웃, 교재와 재생목록 조회를 확인한다.
 const ref = 'planner-files-test'
 process.env.VITE_DATA_SOURCE = 'supabase'
 process.env.VITE_SUPABASE_URL = `https://${ref}.supabase.co`
@@ -45,9 +45,9 @@ let server
 let browser
 const failures = []
 
-async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {} } = {}) {
+async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {}, material: values = {}, lookup } = {}) {
   const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers, viewport })
-  const material = { id: 'material', subjectId: 'subject', kind: 'textbook', title: '한국사 기본서', source: '교재', unit: '쪽', total: 300, completed: 0, sections: [], content, subjects: { projectId: 'project' } }
+  const material = { id: 'material', subjectId: 'subject', kind: 'textbook', title: '한국사 기본서', source: '교재', unit: '쪽', total: 300, completed: 0, sections: [], content, subjects: { projectId: 'project' }, ...values }
   const state = { material, files: new Map(Object.entries(files)), downloads: 0, removed: [], uploads: new Map(), breakPatch: 0, patches: [], offsets: [], downloadStatus: 0 }
   const rows = {
     projects: [{ id: 'project', name: '파일 검증', startDate: '2026-01-01', endDate: '2028-12-31', status: 'active' }],
@@ -91,6 +91,12 @@ async function open({ content = null, serviceWorkers = 'block', viewport = { wid
       if (state.downloadStatus) return json({ statusCode: String(state.downloadStatus), error: 'x', message: 'x' }, 400)
       const body = state.files.get(name)
       return body ? route.fulfill({ body, contentType: 'application/pdf', headers }) : json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 400)
+    }
+    if (url.pathname.startsWith('/functions/')) {
+      const reply = lookup(request.postDataJSON())
+      return reply.events
+        ? route.fulfill({ body: reply.events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), headers: { ...headers, 'Content-Type': 'text/event-stream' } })
+        : json(reply.json, reply.status)
     }
     const resource = url.pathname.split('/').at(-1)
     if (resource === 'user') return json(user)
@@ -265,6 +271,69 @@ const cases = {
     await other.page.getByLabel('같은 파일 넣기').setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: plain })
     await other.page.getByText('크기가 달라요').waitFor()
     await Promise.all([context.close(), other.context.close()])
+  },
+  async playlist() {
+    const link = 'https://www.youtube.com/playlist?list=PL1234567890'
+    const lesson = (n) => ({ title: `${n}강`, range: '', durationSeconds: 1800, url: `https://www.youtube.com/watch?v=video${String(n).padStart(6, '0')}` })
+    let calls = 0
+    const { context, page, state } = await open({
+      viewport: { width: 390, height: 844 }, content: { type: 'link', url: link },
+      material: { kind: 'youtube', unit: '강', total: 50, completed: 7, sections: [{ id: 'kept', title: '2강', range: '', done: true }] },
+      lookup: ({ stream }) => {
+        assert.equal(stream, true)
+        return calls++ ? { events: [{ loaded: 60, total: 180 }, { loaded: 180, total: 180 }, { entry: { title: '긴 강의', source: link, sections: Array.from({ length: 178 }, (_, i) => lesson(i + 1)), total: 178, unavailable: 2, partial: false } }] }
+          : { events: [{ loaded: 50, total: 180 }, { code: 'quota' }] }
+      },
+    })
+    await edit(page)
+    await page.getByRole('button', { name: '강의 목록 불러오기' }).click()
+    await page.getByText('오늘 쓸 수 있는 조회 횟수를 모두 썼어요').waitFor()
+    await page.getByRole('button', { name: '강의 목록 불러오기' }).click()
+    await page.getByText('강의 178개, 모두 89시간').waitFor()
+    await page.getByText('영상 2개는 뺐어요').waitFor()
+    await page.getByRole('button', { name: '강의 목록 불러오기' }).click()
+    assert.equal(calls, 2, 'the same address is not requested twice')
+    await page.getByText('강의 178개').scrollIntoViewIfNeeded()
+    await shot(page, 'playlist-390')
+    await page.getByRole('button', { name: '목차에 넣기' }).click()
+    await page.getByRole('button', { name: '목차 128개 더 보기' }).waitFor()
+    await page.getByRole('button', { name: '저장하기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    const { sections, total, completed } = state.material
+    assert.deepEqual([sections.length, total, completed], [178, 178, 7])
+    assert.deepEqual([sections[1].id, sections[1].done, sections[1].url], ['kept', true, lesson(2).url])
+    assert.equal(await page.getByRole('link', { name: '3강 유튜브에서 보기', exact: true }).getAttribute('href'), lesson(3).url)
+    await page.getByRole('heading', { name: '목차' }).scrollIntoViewIfNeeded()
+    await shot(page, 'contents-390')
+    await context.close()
+  },
+  async books() {
+    const book = { isbn: '9788900000008', title: '컴퓨터활용능력 1급 실기', author: '홍길동', publisher: '출판사', provider: '국립중앙도서관' }
+    const { context, page, state } = await open({
+      material: { total: 1 },
+      lookup: ({ url, title }) => title ? { json: { korean: 'unconfigured', results: [book, { ...book, isbn: '9788900000015', title: '다른 책' }] } }
+        : url === book.isbn ? { json: { ...book, source: 'x', sections: [], korean: 'ready', providers: ['국립중앙도서관'], total: 512 } }
+          : { status: 400, json: { code: 'invalid_isbn' } },
+    })
+    await page.goto(`${origin}/library`)
+    await page.getByRole('button', { name: '자료 추가' }).click()
+    const query = page.getByRole('textbox', { name: '교재 정보 찾기' }).or(page.getByRole('textbox', { name: 'ISBN이나 책 제목' }))
+    await query.fill('978-89-0000-000-1')
+    await query.press('Enter')
+    await page.getByText('ISBN 숫자가 맞지 않아요').waitFor()
+    await query.fill('컴퓨터활용능력')
+    await query.press('Enter')
+    await page.getByText('국내 교재 조회가 아직 설정되지 않아').waitFor()
+    await shot(page, 'book-results')
+    await page.getByRole('button', { name: /컴퓨터활용능력 1급 실기/ }).click()
+    await page.getByText('제공된 목차 정보가 없어요').waitFor()
+    await shot(page, 'book-detail')
+    await page.getByRole('button', { name: '이 책으로 채우기' }).click()
+    assert.equal(await page.getByLabel('이름', { exact: true }).inputValue(), book.title)
+    assert.equal(await page.getByLabel('전체 분량').inputValue(), '512')
+    assert.equal(await page.getByLabel('1번째 제목').inputValue(), '')
+    assert.equal(state.patches.length, 0, 'nothing is saved before the learner confirms')
+    await context.close()
   },
 }
 const stored = (page) => page.evaluate(() => new Promise((resolve) => {
