@@ -9,7 +9,7 @@ const ref = 'planner-files-test'
 process.env.VITE_DATA_SOURCE = 'supabase'
 process.env.VITE_SUPABASE_URL = `https://${ref}.supabase.co`
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'browser-fixture'
-process.env.VITE_PUSH_VAPID_PUBLIC_KEY = ''
+process.env.VITE_PUSH_VAPID_PUBLIC_KEY = 'browser-fixture'
 const shots = process.env.PLANNER_SCREENSHOTS
 if (shots) await mkdir(shots, { recursive: true })
 
@@ -152,6 +152,35 @@ const fakeYouTube = async (context) => {
 }
 
 const cases = {
+  async pushTime() {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
+      const { context, page } = await open({ viewport })
+      await context.route(/rest\/v1\/push_subscriptions/, (route) => route.request().method() === 'GET'
+        ? route.fulfill({ json: { daily_time: '07:00:00', weekly: true }, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback())
+      await page.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+        const subscription = { endpoint: 'https://push.example.test/1', toJSON: () => ({ endpoint: 'https://push.example.test/1', keys: { p256dh: 'p', auth: 'a' } }) }
+        navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => subscription } })
+      })
+      await page.goto(`${origin}/settings`)
+      const time = page.getByRole('button', { name: /당일 일정과 시험 알림 시간/ })
+      await time.click()
+      assert.match(await time.innerText(), /오전 7:00/)
+      assert.equal(await page.locator('input[type="time"]').count(), 0)
+      const panel = page.getByRole('dialog')
+      await panel.getByRole('listbox', { name: '오전 오후' }).or(panel.getByRole('spinbutton', { name: '오전 오후' })).press('ArrowDown')
+      await page.waitForTimeout(500)
+      await shot(page, `push-time-${viewport.width}`)
+      await panel.getByRole('button', { name: '이 시간으로 정하기' }).click()
+      const saved = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('push_subscriptions'))
+      await page.getByRole('button', { name: '푸시 설정 저장' }).click()
+      const [row] = [(await saved).postDataJSON()].flat()
+      assert.equal(row.daily_time, '19:00')
+      assert.equal(row.weekly, true)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await context.close()
+    }
+  },
   async renders() {
     const source = await (await browser.newContext()).newPage()
     await source.setContent('<h1 style="font:60px Malgun Gothic,sans-serif">글꼴을 넣은 한글 문서</h1>')

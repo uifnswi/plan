@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@/components/Button'
-import { Field, TextInput } from '@/components/Field'
+import { Field } from '@/components/Field'
+import { TimePicker } from '@/components/TimePicker'
 import { getPushPreference, removePushPreference, savePushPreference } from '@/data/supabaseRepository'
 import { notify } from '@/lib/notify'
 
@@ -70,8 +71,8 @@ export function PushControls() {
       }
       change.mutate({ enabled: true, daily: String(form.get('daily')), weekly: form.has('weekly') })
     }}>
-      <Field label="당일 일정과 시험 알림 시간"><TextInput name="daily" type="time" required defaultValue={(preference?.daily_time ?? '19:00').slice(0, 5)} /></Field>
-      <label className="flex items-center gap-2"><input type="checkbox" name="weekly" defaultChecked={preference?.weekly ?? true} />일요일 주간 요약</label>
+      <Field label="당일 일정과 시험 알림 시간"><TimePicker name="daily" required defaultValue={(preference?.daily_time ?? '19:00').slice(0, 5)} /></Field>
+      <label className="flex min-h-11 w-fit items-center gap-3"><input type="checkbox" name="weekly" className="size-5 accent-ink" defaultChecked={preference?.weekly ?? true} />일요일 주간 요약</label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={change.isPending}>{preference ? '푸시 설정 저장' : '이 기기에서 푸시 켜기'}</Button>
         {preference && <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ enabled: false })}>푸시 끄기</Button>}
