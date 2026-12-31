@@ -1,5 +1,6 @@
 import type { Catalog } from '@/data/catalog'
 import type { MaterialSection } from '@/data/types'
+import { youtubeVideoId } from '../../data/progress.ts'
 
 export interface Draft { title: string; total: string; source: string; rows: MaterialSection[] }
 
@@ -38,9 +39,9 @@ export function applyPlaylist(draft: Draft, list: Catalog, completed: number, ap
   let added = 0
   const rows = sections.map((item, i) => {
     const old = found[i] ?? take((row) => !row.url && row.title.trim() === item.title)
-    if (old) return { ...old, url: item.url, durationSeconds: item.durationSeconds ?? old.durationSeconds }
+    if (old) return { ...old, url: item.url, videoId: youtubeVideoId(item.url), durationSeconds: item.durationSeconds ?? old.durationSeconds }
     added++
-    return { ...item, id: crypto.randomUUID(), done: false }
+    return { ...item, videoId: youtubeVideoId(item.url), id: crypto.randomUUID(), done: false }
   })
   const next = [...rows, ...rest]
   return {

@@ -61,6 +61,8 @@ export interface MaterialSection {
   durationSeconds?: number
   /** 이 강의만 여는 주소 */
   url?: string
+  /** 유튜브 영상 ID. 앱 안의 플레이어가 쓴다. */
+  videoId?: string
 }
 
 /** 앱에서 열어 볼 내용. 파일의 본문은 getMaterialFile로 따로 받는다. */

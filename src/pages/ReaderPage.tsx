@@ -1,36 +1,54 @@
 import { ArrowLeft, ExternalLink, Pause, Play } from 'lucide-react'
-import { useParams } from 'react-router'
-import { routes } from '@/app/routes'
+import { useEffect } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { readerPath, routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { useMaterials, useSubjects, useTodayTasks } from '@/data/hooks'
+import { useMaterials, useSubjects, useTodayTasks, useUpdateMaterial } from '@/data/hooks'
+import { countsLessons } from '@/data/progress'
 import type { Material, StudyTask } from '@/data/types'
+import { applyPlaylist } from '@/features/library/applyCatalog'
 import { viewableOf } from '@/features/library/content'
 import { FileViewer } from '@/features/library/FileViewer'
+import { LessonView } from '@/features/library/LessonView'
 import { Contents, ProgressForm } from '@/features/library/MaterialProgress'
+import { OldProgress } from '@/features/library/OldProgress'
 import { PageFix } from '@/features/library/PageFix'
+import { PlaylistLookup } from '@/features/library/PlaylistLookup'
+import { useLessons } from '@/features/library/useLessons'
 import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { clock } from '@/lib/date'
+import { notify } from '@/lib/notify'
+
+const isReal = import.meta.env.VITE_DATA_SOURCE === 'supabase'
 
 /** 자료를 보면서 타이머와 진도를 함께 다룬다. */
 export function ReaderPage() {
   const { materialId } = useParams()
   const material = useMaterials().find((m) => m.id === materialId)
-  const { byId } = useSubjects()
-  const tasks = useTodayTasks().filter((t) => t.materialId === materialId && !t.done)
-  const { task: active } = useTimer()
+  if (material) return <Reader key={material.id} material={material} />
+  return (
+    <main className="grid min-h-dvh place-content-center justify-items-start gap-4 px-5">
+      <h1 className="text-title font-semibold">자료를 찾을 수 없어요</h1>
+      <p className="text-muted">삭제했거나 다른 프로젝트에 있는 자료예요.</p>
+      <ButtonLink to={routes.library.path}>책장으로 가기</ButtonLink>
+    </main>
+  )
+}
+
+function Reader({ material }: { material: Material }) {
+  const subject = useSubjects().byId(material.subjectId)
+  const tasks = useTodayTasks().filter((t) => t.materialId === material.id && !t.done)
+  const { task: active, hasRunningSession } = useTimer()
   // 보기 화면이 파일을 열면서 세므로 따로 받지 않는다.
   const { pages } = usePdfPages(material, false)
-  if (!material) {
-    return (
-      <main className="grid min-h-dvh place-content-center justify-items-start gap-4 px-5">
-        <h1 className="text-title font-semibold">자료를 찾을 수 없어요</h1>
-        <p className="text-muted">삭제했거나 다른 프로젝트에 있는 자료예요.</p>
-        <ButtonLink to={routes.library.path}>책장으로 가기</ButtonLink>
-      </main>
-    )
-  }
-  const task = tasks.find((t) => t.id === active?.id) ?? tasks[0]
+  const navigate = useNavigate()
+  const chosen = (useLocation().state as { sectionId?: string } | null)?.sectionId
+  const lessons = useLessons(material, chosen)
+  // 고른 강의는 한 번만 쓴다. 새로고침하면 첫 미완료 강의부터 이어진다.
+  useEffect(() => { if (chosen) void navigate(readerPath(material.id), { replace: true, state: null }) }, [chosen, material.id, navigate])
+  const running = hasRunningSession ? tasks.find((t) => t.id === active?.id) : undefined
+  const task = running ?? tasks.find((t) => t.sectionId && t.sectionId === lessons?.current.id) ?? tasks.find((t) => t.id === active?.id) ?? tasks[0]
   return (
     <div className="mx-auto max-w-[1440px] px-5 pb-16 md:px-10">
       <header className="flex min-h-16 items-center justify-between gap-3 py-2 md:min-h-20">
@@ -40,11 +58,14 @@ export function ReaderPage() {
         </div>
         {task && <ReaderTimer task={task} />}
       </header>
-      <main className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0"><PageFix material={material} pages={pages} /><Viewer key={material.id} material={material} /></div>
+      <main className={`grid gap-12 ${lessons ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
+        <div className="min-w-0">
+          <PageFix material={material} pages={pages} />
+          {lessons ? <LessonView material={material} subject={subject} lessons={lessons} /> : <Viewer material={material} />}
+        </div>
         <aside aria-label="진도와 목차" className="space-y-10 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto lg:px-1">
-          <ProgressForm material={material} pages={pages} />
-          <Contents material={material} subject={byId(material.subjectId)} />
+          {countsLessons(material) ? <OldProgress material={material} /> : <ProgressForm material={material} pages={pages} />}
+          <Contents material={material} subject={subject} lessons={lessons} />
         </aside>
       </main>
     </div>
@@ -63,6 +84,21 @@ function ReaderTimer({ task }: { task: StudyTask }) {
   )
 }
 
+/** 강의별 영상을 저장하기 전에 등록한 재생목록. 완료 표시와 진도는 그대로 두고 영상만 연결한다. */
+function ConnectLessons({ material: m, url }: { material: Material; url: string }) {
+  const update = useUpdateMaterial()
+  return (
+    <section className="mt-8 max-w-xl border-t border-ink pt-6">
+      <h2 className="text-item font-semibold">강의마다 골라 보기</h2>
+      <p className="mt-1 mb-4 text-muted">강의 목록을 불러오면 목차에서 골라 재생하고, 완료하면 다음 강의로 넘어가요.</p>
+      <PlaylistLookup url={url} onApply={(list) => {
+        const { draft } = applyPlaylist({ title: m.title, source: m.source, total: String(m.total), rows: m.sections }, list, m.completed)
+        update.mutate({ id: m.id, patch: { sections: draft.rows, ...(m.unit === '강' ? { total: Number(draft.total) } : {}) } }, { onSuccess: () => notify('강의마다 영상을 연결했어요') })
+      }} />
+    </section>
+  )
+}
+
 function Viewer({ material: m }: { material: Material }) {
   const view = viewableOf(m.content)
   if (view?.kind === 'pdf' || view?.kind === 'image') return <FileViewer material={m} pdf={view.kind === 'pdf'} />
@@ -71,6 +107,7 @@ function Viewer({ material: m }: { material: Material }) {
       <>
         <iframe src={view.embedUrl} title={m.title} allow="picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="aspect-video w-full bg-ink" />
         <p className="mt-4 text-muted">영상이 나오지 않으면 올린 사람이 다른 곳에서의 재생을 막은 영상이에요. <a href={view.url} target="_blank" rel="noreferrer" className="font-medium whitespace-nowrap text-ink underline underline-offset-4">유튜브에서 보기</a></p>
+        {isReal && new URL(view.url).searchParams.has('list') && <ConnectLessons material={m} url={view.url} />}
       </>
     )
   }

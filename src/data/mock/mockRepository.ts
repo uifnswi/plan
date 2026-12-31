@@ -1,5 +1,6 @@
 import { addDays, weekdayOf } from '@/lib/date'
 import { NotConnectedError, type AuthRepository, type PlannerRepository } from '../repository'
+import { markSections } from '../progress'
 import type { FixedEvent, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
@@ -111,6 +112,7 @@ export const mockRepository: PlannerRepository = {
     if (patch.content !== undefined && patch.content?.type !== 'file') files.delete(id)
     return patchIn<Material>(db.materials, id, patch)
   },
+  setSectionsDone: (id, sectionIds, done) => patchIn<Material>(db.materials, id, markSections(db.materials.find((m) => m.id === id)!, sectionIds, done)),
   deleteMaterial: (id) => { removeMaterials((m) => m.id === id); return reply(undefined) },
   setMaterialFile: (id, file, options) => {
     files.set(id, file)

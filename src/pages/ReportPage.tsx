@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { FilterTabs } from '@/components/FilterTabs'
 import { SubjectShape } from '@/components/SubjectShape'
 import { useMaterials, useReport, useSubjects } from '@/data/hooks'
+import { progressOf } from '@/data/progress'
 import type { Material, ReportRange } from '@/data/types'
 import { StudyChart } from '@/features/report/StudyChart'
 import { colorVar } from '@/lib/colors'
@@ -108,9 +109,9 @@ export function ReportPage() {
                 <ul>
                   {items.map((m) => (
                     <li key={m.id} className="border-b border-line py-4">
-                      <div className="flex justify-between gap-3"><p className="font-medium">{m.title}</p><p className="shrink-0">{Math.round((m.completed / m.total) * 100)}%</p></div>
-                      <div className="mt-2 h-2 bg-line"><div className="h-full border-r-2 border-ink" style={{ width: `${(m.completed / m.total) * 100}%`, background: colorVar(byId(m.subjectId).color) }} /></div>
-                      <p className="mt-1.5 text-caption text-muted">{byId(m.subjectId).name}, {m.total}{m.unit} 중 {m.completed}{m.unit}</p>
+                      <div className="flex justify-between gap-3"><p className="font-medium">{m.title}</p><p className="shrink-0">{Math.round((progressOf(m).completed / progressOf(m).total) * 100)}%</p></div>
+                      <div className="mt-2 h-2 bg-line"><div className="h-full border-r-2 border-ink" style={{ width: `${(progressOf(m).completed / progressOf(m).total) * 100}%`, background: colorVar(byId(m.subjectId).color) }} /></div>
+                      <p className="mt-1.5 text-caption text-muted">{byId(m.subjectId).name}, {progressOf(m).total}{m.unit} 중 {progressOf(m).completed}{m.unit}</p>
                     </li>
                   ))}
                 </ul>

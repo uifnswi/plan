@@ -49,6 +49,8 @@ export interface PlannerRepository {
   createMaterial(input: NewMaterial): Promise<Material>
   /** content를 링크나 null로 바꾸면 전에 넣은 파일은 지운다. */
   updateMaterial(id: string, patch: Partial<NewMaterial>): Promise<Material>
+  /** 목차 항목의 완료 표시만 바꾼다. 다른 항목은 저장된 최신 값을 지킨다. */
+  setSectionsDone(id: string, sectionIds: string[], done: boolean): Promise<Material>
   /** 연결된 일정은 남기고 연결만 끊는다. */
   deleteMaterial(id: string): Promise<void>
   /** 전에 넣은 파일이 있으면 바꾼다. */

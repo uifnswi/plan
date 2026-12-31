@@ -3,6 +3,7 @@ import { buildReport } from './report'
 import { clearCachedFiles } from './localFiles'
 import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
 import { clearOffline, offlineEnabled } from './offline'
+import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
 import type { BaekjoonProblem, FixedEvent, Material, NewTask, Settings, StudyTask, Subject } from './types'
@@ -150,6 +151,10 @@ export const supabaseRepository: PlannerRepository = {
     const saved = result(await db().from('materials').update(patch).eq('id', id).select(materialFields).single()) as Material
     if (previous?.content?.type === 'file' && saved.content?.type !== 'file') await discardFiles([previous]).catch(() => {})
     return saved
+  },
+  async setSectionsDone(id, sectionIds, done) {
+    const now = result(await db().from('materials').select(materialFields).eq('id', id).single()) as Material
+    return result(await db().from('materials').update(markSections(now, sectionIds, done)).eq('id', id).select(materialFields).single()) as Material
   },
   async deleteMaterial(id) {
     const previous = await storedContent(id)

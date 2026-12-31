@@ -5,6 +5,7 @@ import { DatePicker } from '@/components/DatePicker'
 import { Field, TextArea, TextInput } from '@/components/Field'
 import { importStudyPlan } from '@/data/supabaseRepository'
 import { savedPages, scopeProblem } from '@/data/pages'
+import { doneIds, progressOf } from '@/data/progress'
 import type { FixedEvent, Material, NewTask, Project, Settings, StudyTask, Subject } from '@/data/types'
 import { notify } from '@/lib/notify'
 import { readStudyPlan } from './importPlan'
@@ -43,8 +44,13 @@ export function PlanImport({ project, subjects, materials, settings, existing, e
       project: { startDate: from, endDate: to, availableMinutes: project.availableMinutes },
       subjects: subjects.map(({ id, name, goal, currentLevel, examDate, priority, minimumFrequency, note }) =>
         ({ id, name, goal, currentLevel, examDate, priority, minimumFrequency, note })),
-      materials: materials.map(({ id, subjectId, title, unit, total, completed, sections }) =>
-        ({ id, subjectId, title, unit, total, completed, sections: sections.map(({ id: sectionId, ...section }) => ({ sectionId, ...section })) })),
+      materials: materials.map((m) => {
+        const finished = doneIds(m)
+        return {
+          id: m.id, subjectId: m.subjectId, title: m.title, unit: m.unit, ...progressOf(m),
+          sections: m.sections.map(({ id: sectionId, url: _url, videoId: _videoId, ...section }) => ({ sectionId, ...section, done: finished.has(sectionId) })),
+        }
+      }),
       existing: existing.filter((task) => task.date >= from && task.date <= to && (!replace || !eligible.includes(task)))
         .map(({ date, startTime, plannedMinutes }) => ({ date, startTime, plannedMinutes })),
       // 개인 일정 제목은 외부 서비스에 전달할 필요가 없다.
