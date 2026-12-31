@@ -25,9 +25,11 @@ npm run dev
 npm run typecheck
 npm run build     # 타입 검사 포함
 npm run preview   # PWA는 여기에서만 동작한다
+npm test          # 규칙, 조회, 데이터베이스
+npm run test:browser
 ```
 
-자동화된 테스트는 없다. 화면을 바꾸면 1440, 820, 390px 폭에서 브라우저로 직접 확인한다.
+화면을 바꾸면 1440, 820, 390px 폭에서 브라우저로 직접 확인한다.
 
 ## 문서 갱신
 

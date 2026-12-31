@@ -1,23 +1,27 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { fetchYoutubeTitle, youtubeVideo } from './youtube.ts'
 import { bookCatalog, searchBooks } from './books.ts'
-import { catalogTarget, playlistCatalog, videoCatalog } from './catalog.ts'
+import { catalogTarget, playlistCatalog, videoCatalog, type Progress } from './catalog.ts'
 
 class ProviderError extends Error {
-  constructor(readonly status: number) { super('Catalog provider rejected the request') }
+  constructor(readonly status: number, readonly code = 'provider_unavailable') { super('Catalog provider rejected the request') }
 }
 
+const reasons: Record<string, [number, string]> = {
+  quotaExceeded: [429, 'quota'], dailyLimitExceeded: [429, 'quota'],
+  rateLimitExceeded: [429, 'busy'], userRateLimitExceeded: [429, 'busy'],
+  playlistItemsNotAccessible: [404, 'playlist_private'], playlistNotFound: [404, 'playlist_private'], playlistForbidden: [404, 'playlist_private'],
+  keyInvalid: [501, 'youtube_key_invalid'], accessNotConfigured: [501, 'youtube_key_invalid'], ipRefererBlocked: [501, 'youtube_key_invalid'],
+}
 async function readCatalog(url: URL): Promise<Record<string, unknown>> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(6000) })
-  if (!response.ok) {
-    let quota = false
-    if (response.status === 403 && url.hostname === 'www.googleapis.com') {
-      const body = await response.json().catch(() => null)
-      quota = body?.error?.errors?.some(({ reason }: { reason?: string }) => reason === 'quotaExceeded' || reason === 'dailyLimitExceeded')
-    }
-    throw new ProviderError(quota ? 429 : response.status)
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
+  if (response.ok) return response.json()
+  if (url.hostname === 'www.googleapis.com') {
+    const { error } = await response.json().catch(() => ({})) as { error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] } }
+    for (const { reason } of error?.errors ?? []) if (reason && reasons[reason]) throw new ProviderError(...reasons[reason])
+    if (error?.details?.some(({ reason }) => reason === 'API_KEY_INVALID')) throw new ProviderError(501, 'youtube_key_invalid')
   }
-  return response.json()
+  throw new ProviderError(response.status)
 }
 
 /** 예전 목차 파일은 EUC-KR일 수 있다. */
@@ -54,6 +58,7 @@ Deno.serve(async (request) => {
   let video: ReturnType<typeof youtubeVideo>
   let catalog: ReturnType<typeof catalogTarget>
   let title = ''
+  let stream = false
   try {
     if (Number(request.headers.get('content-length')) > 8192) return json({ code: 'invalid_url' }, 400)
     const body = await request.text()
@@ -61,6 +66,7 @@ Deno.serve(async (request) => {
     const input = JSON.parse(body)
     video = youtubeVideo(input?.url)
     catalog = catalogTarget(input?.url)
+    stream = input?.stream === true
     if (typeof input?.title === 'string') title = input.title.replace(/\s+/g, ' ').trim()
     // ISBN처럼 생겼지만 검증 숫자가 틀린 입력
     if (!catalog && typeof input?.url === 'string' && /^(?:\d{9}[\dX]|\d{13})$/i.test(input.url.replace(/[-\s]/g, ''))) return json({ code: 'invalid_isbn' }, 400)
@@ -93,24 +99,43 @@ Deno.serve(async (request) => {
     : catalog ?? (video && apiKey ? { kind: 'video' as const, id: video.id } : null)
   if (target) {
     if (!apiKey) return json({ code: 'youtube_key_required' }, 501)
-    const key = `${target.kind}:${target.id}`
+    // 앞의 50개만 저장한 예전 캐시와 섞이지 않게 이름을 바꿨다.
+    const key = `${target.kind}2:${target.id}`
     const cache = supabase.from('catalog_cache')
-    const previous = await cache.select('value').eq('owner', user.id).eq('key', key)
-      .gt('refreshed_at', new Date(Date.now() - 7 * 86_400_000).toISOString()).maybeSingle()
-    if (previous.error) return json({ code: 'storage_unavailable' }, 503)
+    const previous = await cache.select('value').eq('owner', user.id).eq('key', key).gt('refreshed_at', days(target.kind === 'playlist' ? 1 : 7)).maybeSingle()
     if (previous.data) return json(previous.data.value)
-    try {
-      const entry = target.kind === 'playlist'
-        ? await playlistCatalog(target.id, apiKey, readCatalog)
-        : await videoCatalog(target.id, apiKey, readCatalog)
-      if (!entry) return json({ code: 'no_public_data' }, 404)
-      const saved = await cache.upsert({ owner: user.id, key, value: entry, refreshed_at: new Date().toISOString() })
-      return saved.error ? json({ code: 'storage_unavailable' }, 503) : json(entry)
-    } catch (error) {
-      const status = error instanceof ProviderError ? error.status : 502
-      if (status === 429 || status === 404) return json({ code: status === 429 ? 'quota' : 'no_public_data' }, status)
-      return json({ code: 'provider_unavailable' }, 502)
+    const load = async (progress?: Progress): Promise<{ data: object; status: number }> => {
+      try {
+        const entry = target.kind === 'playlist'
+          ? await playlistCatalog(target.id, apiKey, readCatalog, progress)
+          : await videoCatalog(target.id, apiKey, readCatalog)
+        if (!entry) return { data: { code: target.kind === 'playlist' ? 'playlist_private' : 'no_public_data' }, status: 404 }
+        // 저장하지 못해도 조회 결과는 돌려준다.
+        await cache.upsert({ owner: user.id, key, value: entry, refreshed_at: new Date().toISOString() })
+        return { data: entry, status: 200 }
+      } catch (error) {
+        return error instanceof ProviderError && error.code !== 'provider_unavailable'
+          ? { data: { code: error.code }, status: error.status } : { data: { code: 'provider_unavailable' }, status: 502 }
+      }
     }
+    if (!stream) {
+      const { data, status } = await load()
+      return json(data, status)
+    }
+    const encoder = new TextEncoder()
+    let open = true
+    return new Response(new ReadableStream({
+      async start(controller) {
+        const send = (event: object) => {
+          if (!open) return
+          try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`)) } catch { open = false }
+        }
+        const { data, status } = await load((loaded, total) => send({ loaded, total }))
+        send(status === 200 ? { entry: data } : data)
+        if (open) controller.close()
+      },
+      cancel() { open = false },
+    }), { headers: { ...cors, 'Content-Type': 'text/event-stream' } })
   }
   if (!video) return json({ code: 'unsupported_url' }, 400)
 

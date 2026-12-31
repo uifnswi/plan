@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/files.mjs",
+    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/library.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

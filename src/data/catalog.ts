@@ -8,6 +8,8 @@ export interface Catalog {
   sections?: Omit<MaterialSection, 'id' | 'done'>[]
   total?: number
   partial?: boolean
+  /** 비공개이거나 삭제돼 넣지 않은 영상 수 */
+  unavailable?: number
   isbn?: string
   author?: string
   publisher?: string
@@ -28,6 +30,9 @@ export const koreanNotice: Partial<Record<KoreanSource, string>> = {
 }
 const messages: Record<string, string> = {
   quota: '오늘 쓸 수 있는 조회 횟수를 모두 썼어요. 내일 다시 시도하거나 직접 입력해 주세요.',
+  busy: '유튜브에 조회가 몰렸어요. 1분쯤 뒤에 다시 시도해 주세요.',
+  playlist_private: '비공개이거나 없는 재생목록이에요. 유튜브에서 공개나 일부 공개로 바꾼 뒤 다시 조회해 주세요.',
+  youtube_key_invalid: '운영자의 YouTube Data API 키를 쓸 수 없어요. 키의 제한과 API 사용 설정을 확인해야 해요.',
   youtube_key_required: '재생목록 조회에는 운영자의 YouTube Data API 설정이 필요해요.',
   invalid_isbn: 'ISBN 숫자가 맞지 않아요. 책 뒤표지의 13자리나 10자리 숫자를 확인해 주세요.',
   invalid_title: '제목은 두 글자부터 100글자까지 넣어 주세요.',
@@ -52,4 +57,27 @@ async function invoke<T>(body: object) {
 
 export const looksLikeIsbn = (input: string) => /^[\d-\s]{9,}[\dXx]$/.test(input.trim())
 export const lookupCatalog = (url: string) => invoke<Catalog>({ url })
+
+/** 재생목록을 조회하면서 읽은 강의 수를 알려 준다. */
+export async function lookupPlaylist(url: string, onProgress: (loaded: number, total: number) => void, signal: AbortSignal): Promise<Catalog> {
+  const { data, error } = await db().functions.invoke<Catalog | Response>('resource-metadata', { body: { url, stream: true }, signal })
+  if (error || !data) throw await failure(error)
+  // 저장된 결과는 한 번에 온다.
+  if (!(data instanceof Response)) return data
+  const reader = data.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw new Error('조회하는 중에 연결이 끊겼어요. 다시 시도해 주세요.') })
+    if (done) throw new Error('조회를 끝내지 못했어요. 다시 시도해 주세요.')
+    buffer += value
+    const events = buffer.split('\n\n')
+    buffer = events.pop()!
+    for (const event of events) {
+      const message = JSON.parse(event.replace(/^data: /, '')) as { entry?: Catalog; code?: string; loaded?: number; total?: number }
+      if (message.entry) return message.entry
+      if (message.code) throw new Error(messages[message.code] ?? '재생목록을 조회하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+      if (message.loaded !== undefined) onProgress(message.loaded, message.total ?? 0)
+    }
+  }
+}
 export const searchBooks = (title: string) => invoke<BookSearch>({ title })
