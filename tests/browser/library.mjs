@@ -45,7 +45,7 @@ let server
 let browser
 const failures = []
 
-async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {}, material: values = {}, lookup } = {}) {
+async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {}, material: values = {}, tasks = [], lookup } = {}) {
   const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers, viewport })
   const material = { id: 'material', subjectId: 'subject', kind: 'textbook', title: '한국사 기본서', source: '교재', unit: '쪽', total: 300, completed: 0, sections: [], content, subjects: { projectId: 'project' }, ...values }
   const state = { material, files: new Map(Object.entries(files)), downloads: 0, removed: [], uploads: new Map(), breakPatch: 0, patches: [], offsets: [], downloadStatus: 0 }
@@ -54,6 +54,7 @@ async function open({ content = null, serviceWorkers = 'block', viewport = { wid
     subjects: [{ id: 'subject', projectId: 'project', name: '한국사', goal: '', currentLevel: '', examDate: null, priority: 1, minimumFrequency: '', note: '', color: 'sky', shape: 'clover' }],
     planner_settings: [{ current_project: 'project', notifications: {}, restWeekdays: [], restDates: [] }],
     materials: [material],
+    study_tasks: tasks,
   }
   await context.route(/planner-files-test(\.storage)?\.supabase\.co/, async (route) => {
     const request = route.request()
@@ -105,6 +106,10 @@ async function open({ content = null, serviceWorkers = 'block', viewport = { wid
     if (resource === 'unused_material_files') return json([])
     if (resource === 'materials' && method === 'PATCH') { Object.assign(material, request.postDataJSON()); state.patches.push(request.postDataJSON()) }
     if (resource === 'materials' && method === 'DELETE') rows.materials = []
+    if (resource === 'study_tasks' && method === 'PATCH') Object.assign(tasks.find((t) => url.searchParams.get('id') === `eq.${t.id}`), request.postDataJSON())
+    if (resource === 'study_tasks' && url.searchParams.get('done') === 'eq.true') return json(tasks.filter((t) => t.done && t.sectionId))
+    if (resource === 'study_tasks' && method === 'POST') { tasks.push({ ...taskRow, id: `task-${tasks.length}`, ...request.postDataJSON() }); return json(tasks.at(-1)) }
+    if (resource === 'study_tasks' && url.searchParams.get('id')) return json(tasks.find((t) => url.searchParams.get('id') === `eq.${t.id}`))
     const found = method === 'DELETE' ? [{ id: 'material' }] : rows[resource] ?? []
     return json(request.headers().accept?.includes('vnd.pgrst.object') ? found[0] ?? null : found)
   })
@@ -124,6 +129,10 @@ const file = (name, data, extra = {}) => ({ content: { type: 'file', name, mimeT
 const shot = (page, name) => shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : undefined
 const big = (size) => { const data = Buffer.alloc(size, 32); plain.copy(data); return data }
 const edit = async (page) => { await page.goto(`${origin}/library`); await page.getByRole('button', { name: '한국사 기본서 수정' }).click() }
+
+const now = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date())
+const taskRow = { id: 'task', subjectId: 'subject', materialId: 'material', sectionId: null, date: now, title: '한국사 공부', scope: '', startTime: '09:00', plannedMinutes: 30, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0, locked: false }
+const pick = async (page, name) => { const button = page.getByRole('button', { name }); await button.click(); return page.getByRole('option').allInnerTexts() }
 
 const cases = {
   async renders() {
@@ -216,6 +225,50 @@ const cases = {
     await old.page.getByText('31쪽 중 20쪽').waitFor()
     assert.equal(old.state.downloads, before, 'a counted PDF is not downloaded to count again')
     await Promise.all([fresh.context.close(), old.context.close()])
+  },
+  async openSections() {
+    const sections = ['고대', '고려', '조선', '근대'].map((title, i) => ({ id: `s${i}`, title, range: '', done: i === 0 }))
+    const tasks = [{ ...taskRow, sectionId: 's1', done: true, doneOn: now }]
+    const { context, page, state } = await open({ material: { sections }, tasks, viewport: { width: 390, height: 844 } })
+    const add = async () => {
+      await page.goto(`${origin}/calendar`)
+      await page.getByRole('button', { name: '일정 추가' }).first().click()
+      await page.getByRole('button', { name: /^자료/ }).click()
+      await page.getByRole('option', { name: /한국사 기본서/ }).click()
+    }
+    const names = (texts) => texts.map((text) => text.split('\n')[0])
+    await add()
+    assert.deepEqual(names(await pick(page, /^단원 또는 강의/)), ['연결 안 함', '조선', '근대'], 'done units and units finished by a schedule are left out')
+    await shot(page, 'sections-open')
+    await page.keyboard.press('Escape')
+    await page.getByLabel('완료한 항목도 보기').check()
+    assert.deepEqual(names(await pick(page, /^단원 또는 강의/)), ['연결 안 함', '고대', '고려', '조선', '근대'])
+    await shot(page, 'sections-all')
+    await page.getByRole('option', { name: /고대/ }).click()
+    await page.getByLabel('완료한 항목도 보기').uncheck()
+    await page.getByRole('button', { name: /^단원 또는 강의.*고대/ }).waitFor()
+
+    // 완료된 단원에 연결한 일정을 고쳐도 연결이 남는다.
+    await page.goto(origin)
+    await page.goto(`${origin}/calendar`)
+    await page.getByText('한국사 공부').first().click()
+    await page.getByRole('button', { name: /^단원 또는 강의.*고려/ }).waitFor()
+    await page.getByLabel('할 공부').fill('한국사 복습')
+    await page.getByRole('button', { name: '저장하기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await page.getByText('한국사 복습').first().waitFor()
+    assert.equal(tasks[0].sectionId, 's1')
+    // 완료를 취소하면 다시 고를 수 있다.
+    await page.getByText('한국사 복습').first().click()
+    await page.getByRole('button', { name: '완료 취소' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await add()
+    assert.deepEqual(names(await pick(page, /^단원 또는 강의/)), ['연결 안 함', '고려', '조선', '근대'])
+    state.material.sections = sections.map((s) => ({ ...s, done: true }))
+    await add()
+    await page.getByText('남은 학습 항목이 없어요').waitFor()
+    await shot(page, 'sections-none')
+    await context.close()
   },
   async openingErrors() {
     const broken = await open(file('broken.pdf', Buffer.from('%PDF-1.4 broken')))

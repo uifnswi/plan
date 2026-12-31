@@ -10,6 +10,7 @@ import { SubjectShape } from '@/components/SubjectShape'
 import { TimePicker } from '@/components/TimePicker'
 import { useActiveProject, useCreateTask, useDeleteTask, useMaterials, useSubjects, useToday, useUpdateTask } from '@/data/hooks'
 import { scopeProblem } from '@/data/pages'
+import { doneIds, sectionChoices } from '@/data/progress'
 import type { StudyTask, TaskSlot } from '@/data/types'
 import { importStudyPlan } from '@/data/supabaseRepository'
 import { usePdfPages } from '@/features/library/usePdfPages'
@@ -45,6 +46,9 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
     },
   })
   const selected = materials.find((m) => m.id === materialId && m.subjectId === subjectId)
+  const [showDone, setShowDone] = useState(false)
+  // 이미 연결했거나 방금 고른 항목은 완료했어도 목록에서 빼지 않는다.
+  const choices = selected ? sectionChoices(selected, showDone, [sectionId, task?.sectionId]) : []
   const start = task ?? slot
   const { pages } = usePdfPages(selected)
   const [scope, setScope] = useState(task?.scope ?? '')
@@ -113,10 +117,17 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
           />
         </Field>
         {import.meta.env.VITE_DATA_SOURCE === 'supabase' && !!selected?.sections.length && (
-          <Field label="단원 또는 강의">
-            <Select value={selected.sections.some((section) => section.id === sectionId) ? sectionId : ''} onChange={setSectionId}
-              options={[{ value: '', label: '연결 안 함' }, ...selected.sections.map((section) => ({ value: section.id, label: section.title }))]} />
-          </Field>
+          <div>
+            {choices.length > 0 ? (
+              <Field label="단원 또는 강의">
+                <Select value={choices.some((section) => section.id === sectionId) ? sectionId : ''} onChange={setSectionId}
+                  options={[{ value: '', label: '연결 안 함' }, ...choices.map((section) => ({ value: section.id, label: section.title, detail: section.finished ? '완료' : undefined }))]} />
+              </Field>
+            ) : <><p className="font-medium">단원 또는 강의</p><p className="mt-1.5 text-muted">남은 학습 항목이 없어요</p></>}
+            {doneIds(selected).size > 0 && <label className="mt-2.5 flex w-fit items-center gap-2">
+              <input type="checkbox" checked={showDone} onChange={(event) => setShowDone(event.target.checked)} />완료한 항목도 보기
+            </label>}
+          </div>
         )}
         <Field label="날짜"><DatePicker name="date" required period={project} defaultValue={start?.date} /></Field>
         <div className="grid grid-cols-2 gap-3">
