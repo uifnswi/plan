@@ -28,8 +28,8 @@ export function Shell() {
     <div className="mx-auto max-w-[1440px] px-5 pb-28 md:px-10 md:pb-16">
       <a href="#main" className="fixed top-2 left-2 z-50 -translate-y-20 rounded-full bg-ink px-5 py-3 text-paper focus:translate-y-0">본문으로 건너뛰기</a>
       <header className="flex h-16 items-center justify-between gap-6 md:h-20">
-        <Link to={routes.projects.path} className="truncate font-semibold underline-offset-4 hover:underline">{project.name}</Link>
-        <nav aria-label="주요 화면" className="hidden items-center gap-5 md:flex lg:gap-7">
+        <Link to={routes.projects.path} title={project.name} className="min-w-0 truncate font-semibold underline-offset-4 hover:underline">{project.name}</Link>
+        <nav aria-label="주요 화면" className="hidden shrink-0 items-center gap-5 whitespace-nowrap md:flex lg:gap-7">
           {mainNav.map((r) => (
             <NavLink
               key={r.path}

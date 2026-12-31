@@ -57,7 +57,7 @@ export function ReportPage() {
             {bySubject.map((x) => {
               const s = byId(x.subjectId)
               return (
-                <li key={s.id} className="grid grid-cols-[2.25rem_1fr_auto] items-center gap-x-4 border-b border-line py-4">
+                <li key={s.id} className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-4">
                   <SubjectShape shape={s.shape} color={s.color} fill={1} size={32} />
                   <div>
                     <p className="font-semibold">{s.name}</p>

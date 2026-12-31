@@ -52,7 +52,7 @@ function DayList({ title, tasks, subjectOf, children }: { title: string; tasks: 
         {shown.map((t) => {
           const s = subjectOf(t.subjectId)
           return (
-            <li key={t.id} className="grid grid-cols-[2.75rem_1fr_auto] items-center gap-x-3 border-b border-line py-3 md:gap-x-4">
+            <li key={t.id} className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-3 md:gap-x-4">
               <button
                 type="button" role="checkbox" aria-checked={t.done} aria-label={`${shortDate(t.date)} ${s.name} ${t.title} 완료`}
                 onClick={() => (t.done ? setDone({ id: t.id, done: false }) : setLogging(t))}

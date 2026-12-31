@@ -60,9 +60,11 @@ export function PlanCalendar(p: Props) {
     const month = view.type === 'dayGridMonth'
     if (month && compact) return <span className="sr-only">{event.title}{task?.done ? ', 완료' : ''}</span>
     const subject = task && subjectOf(task.subjectId)
+    // 칸이 좁아 글이 잘려도 가리키면 전체를 볼 수 있고, 누르면 일정이 열린다.
+    const full = [event.title, subject?.name, event.start && timeOf(event.start)].filter(Boolean).join(', ')
     if (tight && view.type === 'timeGridWeek') {
       return (
-        <div className={`flex h-full gap-1 overflow-clip p-1 text-[0.6875rem] leading-tight font-medium ${compact ? 'flex-col' : ''}`}>
+        <div title={full} className={`flex h-full gap-1 overflow-clip p-1 text-[0.6875rem] leading-tight font-medium ${compact ? 'flex-col' : ''}`}>
           {subject && <SubjectShape shape={subject.shape} color={subject.color} fill={0} done={task.done} size={16} stroke={1.25} />}
           <p className="min-w-0">{event.title}{task?.done && <span className="sr-only">, 완료</span>}</p>
         </div>
@@ -70,7 +72,7 @@ export function PlanCalendar(p: Props) {
     }
     const time = event.start ? timeOf(event.start) : ''
     return (
-      <div className={`flex h-full min-w-0 gap-1.5 overflow-clip ${month || isShort ? 'items-center px-1.5 py-0.5' : 'items-start p-1.5'}`}>
+      <div title={full} className={`flex h-full min-w-0 gap-1.5 overflow-clip ${month || isShort ? 'items-center px-1.5 py-0.5' : 'items-start p-1.5'}`}>
         {subject && <SubjectShape shape={subject.shape} color={subject.color} fill={0} done={task.done} size={month || isShort ? 15 : 20} stroke={1.25} />}
         <div className="min-w-0 flex-1 text-caption leading-tight">
           <p className={`overflow-hidden font-medium ${month || isShort ? 'whitespace-nowrap' : ''}`}>{event.title}</p>
@@ -106,6 +108,7 @@ export function PlanCalendar(p: Props) {
       snapDuration="00:10"
       slotMinHeight={compact ? 32 : 28}
       eventShortHeight={44}
+      slotEventOverlap={false}
       nowIndicator
       datesSet={(info) => p.onRange(info.view.type as CalendarView, dateOf(info.start), dateOf(info.end))}
       eventClick={({ event, view }) => {

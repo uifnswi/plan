@@ -65,7 +65,8 @@ export function LibraryPage() {
                   <Spine key={m.id} material={m} subject={subject} selected={m === selected} lean={m.kind === 'custom' && items.length > 1} onSelect={() => setSelectedId(m.id)} />
                 ))}
               </div>
-              <p className="mt-4 font-semibold">{subject.name}</p>
+              {/* 긴 과목 이름이 책장을 넓히지 않도록 책 너비 안에서 줄을 바꾼다 */}
+              <p className="mt-4 w-0 min-w-[max(100%,6rem)] font-semibold">{subject.name}</p>
             </section>
           ))}
         </div>

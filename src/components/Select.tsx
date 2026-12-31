@@ -47,7 +47,7 @@ export function Select<T extends string>({ options, look, name, label, value, de
               >
                 {o.icon}
                 <span className="min-w-0 grow">{o.label}</span>
-                {o.detail && <span className="shrink-0 text-caption font-medium text-muted">{o.detail}</span>}
+                {o.detail && <span className="max-w-2/5 text-right text-caption font-medium text-muted">{o.detail}</span>}
                 <Check size={18} strokeWidth={2.25} aria-hidden="true" className={`shrink-0 ${on ? '' : 'invisible'}`} />
               </li>
             )

@@ -29,7 +29,7 @@ function TaskRow({ task, subject, material }: { task: StudyTask; subject: Subjec
   return (
     <li
       aria-current={current ? 'step' : undefined}
-      className="grid grid-cols-[2.75rem_1fr_auto] items-center gap-x-3 border-b border-line py-3.5 transition-colors aria-[current]:-mx-3 aria-[current]:rounded-2xl aria-[current]:border-transparent aria-[current]:px-3 md:gap-x-4 md:aria-[current]:-mx-5 md:aria-[current]:px-5"
+      className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-3.5 transition-colors aria-[current]:-mx-3 aria-[current]:rounded-2xl aria-[current]:border-transparent aria-[current]:px-3 md:gap-x-4 md:aria-[current]:-mx-5 md:aria-[current]:px-5"
       style={current ? { background: colorVar(subject.color) } : undefined}
     >
       <button
@@ -49,7 +49,7 @@ function TaskRow({ task, subject, material }: { task: StudyTask; subject: Subjec
       <div className="flex items-center gap-2 text-right md:gap-3">
         <div>
           <p className="font-medium">{task.startTime}</p>
-          <p className={`text-caption ${current ? 'text-ink' : 'text-muted'}`}>
+          <p className={`text-caption max-[429px]:max-w-19 ${current ? 'text-ink' : 'text-muted'}`}>
             {seconds > 0 ? `${duration(seconds / 60)} / ${duration(task.plannedMinutes)}` : duration(task.plannedMinutes)}
           </p>
           {task.done && seconds === 0 && <button type="button" onClick={() => setLogging(true)} aria-label={`${task.title} 공부한 시간 적기`} className="py-1 text-caption underline underline-offset-4">시간 적기</button>}

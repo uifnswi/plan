@@ -71,7 +71,7 @@ export function CalendarPage() {
   return (
     <div className="pt-2 md:pt-6">
       <div className="flex items-end justify-between gap-2 max-md:items-center">
-        <h1 className="text-[1.625rem] leading-tight whitespace-nowrap font-semibold tracking-tight md:text-title" aria-live="polite">{titleOf(range.view, range.start, range.end)}</h1>
+        <h1 className="text-[1.625rem] leading-tight whitespace-nowrap max-[359px]:text-[1.1875rem] font-semibold tracking-tight md:text-title" aria-live="polite">{titleOf(range.view, range.start, range.end)}</h1>
         <div className="flex items-center max-md:-mr-3 md:gap-1">
           <Button variant="quiet" size="icon" aria-label="이전" onClick={() => controller.prev()}><ChevronLeft size={22} /></Button>
           <Button variant="quiet" className="!px-2 md:!px-3" onClick={() => controller.gotoDate(today)}>오늘</Button>
@@ -86,8 +86,8 @@ export function CalendarPage() {
         {subjects.map((s) => {
           const on = !hidden.includes(s.id)
           return (
-            <button key={s.id} type="button" aria-pressed={on} onClick={() => setHidden(on ? [...hidden, s.id] : hidden.filter((x) => x !== s.id))} className={`flex h-11 shrink-0 items-center gap-2 rounded-full pr-3 pl-1.5 hover:bg-ink/8 ${on ? 'font-medium' : 'text-muted line-through'}`}>
-              <SubjectShape shape={s.shape} color={s.color} fill={on ? 1 : 0} size={24} />{s.name}
+            <button key={s.id} type="button" title={s.name} aria-pressed={on} onClick={() => setHidden(on ? [...hidden, s.id] : hidden.filter((x) => x !== s.id))} className={`flex h-11 shrink-0 items-center gap-2 rounded-full pr-3 pl-1.5 hover:bg-ink/8 ${on ? 'font-medium' : 'text-muted line-through'}`}>
+              <SubjectShape shape={s.shape} color={s.color} fill={on ? 1 : 0} size={24} /><span className="max-w-52 truncate">{s.name}</span>
             </button>
           )
         })}

@@ -77,7 +77,7 @@ export function PlanImport({ project, subjects, materials, settings, existing, e
   const validMinutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 && from >= project.startDate && from <= to && to <= project.endDate
   return (
     <section className="mt-6 space-y-4">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15.5rem),1fr))] gap-3">
         <Field label="계획 시작일"><DatePicker period={project} value={from} onChange={(day) => { setFrom(day); setPreview([]) }} /></Field>
         <Field label="계획 종료일"><DatePicker period={project} min={from} value={to} onChange={(day) => { setTo(day); setPreview([]) }} /></Field>
       </div>

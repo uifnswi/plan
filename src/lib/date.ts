@@ -68,3 +68,26 @@ export const addMonths = (iso: string, n: number) => {
   const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate()
   return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10)
 }
+
+/**
+ * 프로젝트 기간을 0~1로 놓은 가로축에서 과목 하나의 위치.
+ * 기간 밖의 날짜는 축 위에 놓지 않고 exam으로만 알린다. 어떤 날짜를 넣어도 0~1을 벗어나지 않는다.
+ */
+export function paceOf({ startDate, endDate, today, examDate, progress }: { startDate: string; endDate: string; today: string; examDate: string | null; progress: number }) {
+  const span = Math.max(daysBetween(startDate, endDate) + 1, 1)
+  const elapsed = Math.min(Math.max(daysBetween(startDate, today) + 1, 0), span)
+  const untilExam = examDate ? daysBetween(startDate, examDate) + 1 : null
+  const exam = untilExam === null ? 'none' : untilExam < 1 ? 'before' : untilExam > span ? 'after' : 'inside'
+  // 시험이 있으면 시험일까지, 없거나 시작 전에 끝났으면 프로젝트 끝까지를 전체로 본다.
+  const length = untilExam === null || untilExam < 1 ? span : untilExam
+  const done = Math.min(Math.max(progress, 0), 1) * length
+  return {
+    span, elapsed, exam,
+    now: elapsed / span,
+    /** 공부할 기간의 끝 */
+    end: Math.min(length / span, 1),
+    done: Math.min(done / span, 1),
+    /** 앞선 날은 양수, 밀린 날은 음수. 시험이 끝난 뒤에는 더 밀리지 않는다. */
+    gap: Math.round(done - Math.min(elapsed, length)),
+  } as const
+}

@@ -29,7 +29,7 @@ export function ProposalReview({ proposal, onClose }: { proposal: PlanProposal; 
               return (
                 <tr key={c.id} className="border-t border-line max-md:grid max-md:grid-cols-2 max-md:gap-x-4 max-md:gap-y-2 max-md:py-4 md:[&>td]:py-4">
                   <td className="max-md:col-span-2">
-                    <span className="flex items-center gap-3"><SubjectShape shape={s.shape} color={s.color} fill={1} size={30} /><span><span className="block font-semibold">{c.title}</span><span className="text-caption text-muted">{s.name}, {duration(c.after.plannedMinutes)}</span></span></span>
+                    <span className="flex items-center gap-3"><SubjectShape shape={s.shape} color={s.color} fill={1} size={30} className="shrink-0" /><span className="min-w-0"><span className="block font-semibold">{c.title}</span><span className="text-caption text-muted">{s.name}, {duration(c.after.plannedMinutes)}</span></span></span>
                   </td>
                   <td className="text-muted"><span className="block text-caption md:hidden">지금</span>{c.before ? <s className="decoration-1">{when(c.before)}</s> : '없던 일정'}</td>
                   <td className="font-semibold"><span className="block text-caption font-normal text-muted md:hidden">바뀐 뒤</span>{when(c.after)}</td>
@@ -39,7 +39,7 @@ export function ProposalReview({ proposal, onClose }: { proposal: PlanProposal; 
           </tbody>
         </table>
       )}
-      <div className="mt-7 flex gap-2">
+      <div className="mt-7 flex flex-wrap gap-2">
         {proposal.changes.length > 0 && <Button size="lg" disabled={resolve.isPending} onClick={() => decide(true)}>승인하고 반영하기</Button>}
         <Button size="lg" variant="outline" disabled={resolve.isPending} onClick={() => decide(false)}>취소</Button>
       </div>

@@ -54,7 +54,7 @@ function Reader({ material }: { material: Material }) {
       <header className="flex min-h-16 items-center justify-between gap-3 py-2 md:min-h-20">
         <div className="flex min-w-0 items-center gap-2">
           <ButtonLink to={routes.library.path} state={{ selectedId: material.id }} variant="quiet" size="icon" aria-label="책장으로 돌아가기" className="-ml-2.5"><ArrowLeft size={22} /></ButtonLink>
-          <h1 className="truncate text-item font-semibold">{material.title}</h1>
+          <h1 title={material.title} className="line-clamp-2 text-item leading-snug font-semibold">{material.title}</h1>
         </div>
         {task && <ReaderTimer task={task} />}
       </header>

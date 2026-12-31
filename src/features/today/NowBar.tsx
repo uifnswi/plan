@@ -11,8 +11,8 @@ export function NowBar({ subjectOf }: { subjectOf: (id: string) => Subject }) {
   const running = startedAt !== null
   if (!task || (task.done && !running)) return null
   return (
-    <section aria-label="공부 타이머" className="flex items-center justify-between gap-3 rounded-[1.75rem] bg-ink py-5 pr-4 pl-6 text-paper">
-      <div>
+    <section aria-label="공부 타이머" className="flex flex-wrap items-center justify-between gap-3 rounded-[1.75rem] bg-ink py-5 pr-4 pl-6 text-paper">
+      <div className="min-w-0">
         <p className="text-caption text-paper/75">{running ? '공부하는 중' : '멈춰 있음'}, {subjectOf(task.subjectId).name}</p>
         <p className="text-[2.375rem] leading-none sm:text-[2.75rem] font-semibold tracking-tight" role="timer">{clock(seconds)}</p>
       </div>
