@@ -75,6 +75,19 @@ try {
   const origin = 'http://127.0.0.1:4177'
   await page.goto(origin)
   await page.getByRole('heading', { name: '로그인' }).waitFor()
+  await page.goto(origin + '/signup')
+  await page.waitForURL('**/login')
+  assert.equal(await page.locator('input').count(), 0, 'Google is the only way to sign in')
+  await page.goto(origin + '/?error=access_denied&error_code=signup_disabled&error_description=Signups+not+allowed+for+this+instance')
+  await page.getByText('이 Google 계정으로는 들어올 수 없어요').waitFor()
+  if (process.env.PLANNER_SCREENSHOTS) await page.screenshot({ path: join(process.env.PLANNER_SCREENSHOTS, 'login-390.png') })
+  const [authorize] = await Promise.all([
+    page.waitForRequest((request) => request.url().includes('/auth/v1/authorize')),
+    page.getByRole('button', { name: 'Google로 로그인' }).click(),
+  ])
+  const sent = new URL(authorize.url()).searchParams
+  assert.deepEqual([sent.get('provider'), sent.get('prompt'), sent.get('redirect_to')], ['google', 'select_account', origin])
+  await page.goto(origin + '/login')
   await page.evaluate((value) => localStorage.setItem('sb-planner-browser-test-auth-token', JSON.stringify(value)), session)
   await page.goto(origin + '/settings')
   await page.getByRole('switch', { name: '이 기기에 오프라인 학습 정보 저장' }).click()

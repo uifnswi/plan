@@ -69,12 +69,11 @@ export interface PlannerRepository {
   listPlanHistory(): Promise<PlanHistoryItem[]>
 }
 
-/** 서비스 로그인. ChatGPT 연결과는 별개다. */
+/** 서비스 로그인. Google 계정만 쓴다. ChatGPT 연결과는 별개다. */
 export interface AuthRepository {
   getAccount(): Promise<Account | null>
-  signInWithGoogle(): Promise<void>
-  signInWithEmail(email: string, password: string): Promise<void>
-  signUp(input: { name: string; email: string; password: string }): Promise<void>
+  /** chooseAccount면 로그인된 Google 계정을 바로 쓰지 않고 고르게 한다. */
+  signInWithGoogle(options?: { chooseAccount?: boolean }): Promise<void>
   signOut(): Promise<void>
 }
 

@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Navigate } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { Field, TextInput } from '@/components/Field'
 import { ShapeGlyph } from '@/components/SubjectShape'
 import { authRepository, isMock } from '@/data'
+import { landedProblem, type SignInProblem } from '@/data/authRedirect'
 import { NotConnectedError } from '@/data/repository'
 import type { ColorToken, ShapeKind } from '@/data/types'
 import { pile } from '@/lib/shapes'
@@ -24,35 +24,29 @@ const GoogleMark = () => (
   </svg>
 )
 
-export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
-  const signup = mode === 'signup'
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const [confirmation, setConfirmation] = useState(false)
-  const [problem, setProblem] = useState<'server' | 'failed' | null>(null)
-  const [busy, setBusy] = useState(false)
+const problems: Record<SignInProblem, string> = {
+  'not-allowed': '이 Google 계정으로는 들어올 수 없어요. 개인용 서비스라 등록된 계정만 쓸 수 있어요. 다른 계정을 골라 주세요.',
+  cancelled: 'Google 로그인을 마치지 않았어요. 다시 시도해 주세요.',
+  failed: '로그인하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  server: '로그인 서버가 아직 없어요.',
+}
 
-  const run = async (action: () => Promise<void>, move = true) => {
+export function AuthPage() {
+  const [problem, setProblem] = useState(landedProblem)
+  const [busy, setBusy] = useState(false)
+  const account = useQuery({ queryKey: ['account'], queryFn: () => authRepository.getAccount(), enabled: !isMock, retry: false }).data
+  if (account) return <Navigate to={routes.today.path} replace />
+
+  async function signIn() {
     setBusy(true)
-    setProblem(null)
-    setConfirmation(false)
     try {
-      await action()
-      if (move) {
-        queryClient.clear()
-        if (signup && !(await authRepository.getAccount())) setConfirmation(true)
-        else navigate(routes.today.path)
-      }
-    } catch (e) {
-      setProblem(e instanceof NotConnectedError ? 'server' : 'failed')
+      // 막힌 계정으로 다시 들어가지 않게 계정을 고르는 화면부터 연다.
+      await authRepository.signInWithGoogle({ chooseAccount: problem === 'not-allowed' })
+      setProblem(null)
+    } catch (error) {
+      setProblem(error instanceof NotConnectedError ? 'server' : 'failed')
+      setBusy(false)
     }
-    setBusy(false)
-  }
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    const [name, email, password] = ['name', 'email', 'password'].map((k) => String(f.get(k) ?? '')) as [string, string, string]
-    void run(() => (signup ? authRepository.signUp({ name, email, password }) : authRepository.signInWithEmail(email, password)))
   }
 
   return (
@@ -69,22 +63,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
         </div>
       </div>
       <div className="flex w-full max-w-md flex-col justify-center lg:justify-self-end">
-        <h2 className="text-heading font-semibold">{signup ? '회원가입' : '로그인'}</h2>
-        <Button variant="outline" size="lg" className="mt-6" disabled={busy} onClick={() => run(() => authRepository.signInWithGoogle(), false)}><GoogleMark />Google로 {signup ? '가입하기' : '로그인'}</Button>
-        <p className="my-6 flex items-center gap-4 text-caption text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">또는 이메일로</p>
-        <form onSubmit={submit} className="space-y-4">
-          {signup && <Field label="이름"><TextInput name="name" required autoComplete="name" /></Field>}
-          <Field label="이메일"><TextInput type="email" name="email" required autoComplete="email" /></Field>
-          <Field label="비밀번호" hint={signup ? '8자 이상으로 정해 주세요.' : undefined}><TextInput type="password" name="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? 'new-password' : 'current-password'} /></Field>
-          <Button type="submit" size="lg" className="w-full" disabled={busy}>{signup ? '가입하기' : '로그인'}</Button>
-        </form>
+        <h2 className="text-heading font-semibold">로그인</h2>
+        <p className="mt-2 text-muted">Google 계정으로 이어서 공부해요.</p>
+        <Button variant="outline" size="lg" className="mt-6 w-full" disabled={busy} onClick={() => void signIn()}><GoogleMark />Google로 로그인</Button>
         <div role="alert">
-          {confirmation && <p className="mt-4 text-muted">가입 확인 이메일을 보냈어요. 이메일의 링크를 열어 가입을 완료해 주세요.</p>}
-          {problem === 'server' && <p className="mt-4 rounded-xl bg-butter px-4 py-3">로그인 서버가 아직 없어요. 입력한 내용은 어디에도 보내거나 저장하지 않았어요.</p>}
-          {problem === 'failed' && <p className="mt-4 text-danger">{signup ? '가입하지 못했어요. 입력한 내용을 확인해 주세요.' : '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'}</p>}
+          {problem && <p className={`mt-4 ${problem === 'server' ? 'rounded-xl bg-butter px-4 py-3' : 'text-danger'}`}>{problems[problem]}</p>}
         </div>
-        <p className="mt-6">{signup ? '이미 계정이 있나요?' : '계정이 없나요?'} <Link to={signup ? routes.login.path : routes.signup.path} className="font-semibold underline underline-offset-4">{signup ? '로그인' : '회원가입'}</Link></p>
-        <p className="mt-2 text-caption text-muted">ChatGPT 연결은 로그인과 별개이고, 로그인한 뒤 설정에서 할 수 있어요.</p>
         {isMock && <ButtonLink to={routes.today.path} variant="quiet" className="mt-6 -ml-5 self-start underline underline-offset-4">로그인하지 않고 예시로 둘러보기</ButtonLink>}
       </div>
     </main>

@@ -3,11 +3,29 @@
 ## Supabase
 
 1. 무료 프로젝트를 만들고 PostgreSQL 마이그레이션을 이름 순서대로 모두 적용합니다. Supabase CLI를 사용한다면 이 폴더에서 `supabase init`으로 로컬 설정을 만들고 `supabase link --project-ref <ref>`, `supabase db push`를 실행합니다. 기존 데이터가 있는 프로젝트라면 먼저 별도 테스트 프로젝트에서 적용합니다. [마이그레이션 문서](https://supabase.com/docs/guides/deployment/database-migrations)
-2. Auth에서 이메일 제공자를 확인합니다. Google을 사용할 경우 Supabase Auth에 Google OAuth 설정을 등록합니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
-3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인과 이메일 확인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
+2. 로그인은 Google 계정만 씁니다. Supabase Auth에 Google OAuth 설정을 등록하고, 이메일 제공자와 신규 가입은 아래 [Google 전용 로그인](#google-전용-로그인)에 따라 끕니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
+3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
 4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 서비스 계정 JWT를 사용하며 YouTube API 키는 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
 5. 재생목록·재생시간이 필요하면 Google Cloud에서 YouTube Data API v3 전용으로 제한된 키를 발급하고 Supabase Edge Function Secrets에 `YOUTUBE_DATA_API_KEY`를 추가합니다. 이 단계는 선택 사항입니다. Google Cloud에서 무료 할당량을 유지하고 한도 상향·유료 전환은 직접 승인합니다. [YouTube Data API 시작하기](https://developers.google.com/youtube/data/getting-started)
-6. Supabase 기본 메일러는 조직 팀 이메일만 보낼 수 있어 공개 이메일 가입에는 자체 SMTP가 필요합니다. 추가 결제 없이 두 계정으로 검증하려면 Google 로그인을 설정하거나, Supabase Auth 대시보드에서 테스트용 고유 계정을 두 개 직접 만듭니다. [Supabase 메일러 제한](https://supabase.com/docs/guides/auth/auth-smtp)
+
+## Google 전용 로그인
+
+앱에는 이메일 로그인 화면도 코드도 없습니다. 다만 공개 키를 아는 사람이 Auth API를 직접 부르는 것까지 막으려면 Supabase에서도 꺼야 합니다.
+
+1. **먼저 확인합니다.** 이메일로만 가입한 계정은 끄고 나면 들어올 수 없습니다. SQL Editor에서 아래를 실행해 `email`만 있는 계정이 없는지 봅니다.
+
+   ```sql
+   select provider, count(*) from auth.identities group by provider;
+   ```
+2. Supabase 대시보드의 **Authentication → Sign In / Providers → Email**을 열고 **Enable Email provider**를 끈 다음 저장합니다. Google은 그대로 켜 둡니다.
+3. 같은 화면의 **Allow new users to sign up**은 꺼 둡니다. 이미 있는 계정은 계속 로그인할 수 있고, 다른 Google 계정은 `signup_disabled`로 거절되며 앱이 이유를 안내합니다.
+4. 결과를 확인합니다. `email`은 `false`, `google`과 `disable_signup`은 `true`여야 합니다.
+
+   ```sh
+   curl "https://<ref>.supabase.co/auth/v1/settings" -H "apikey: <공개 키>"
+   ```
+
+계정과 데이터는 사용자 ID에 연결돼 있어 이 설정으로 지워지지 않습니다. 다른 사람을 들이려면 가입을 잠시 켜고, 그 사람이 한 번 로그인한 뒤 다시 끕니다.
 
 ## 교재 조회와 파일 한도
 
@@ -40,7 +58,7 @@ Supabase 대시보드에서 조직 플랜이 Free인지 확인한 뒤 프로젝�
 
 ## 배포 확인
 
-- 시크릿 창에서 보호 경로로 직접 접속해 로그인으로 이동하는지 확인합니다. 확인 이메일, Google 콜백, 로그아웃도 검사합니다.
+- 시크릿 창에서 보호 경로로 직접 접속해 로그인으로 이동하는지 확인합니다. Google 콜백, 로그아웃도 검사합니다.
 - 계정 두 개로 프로젝트를 만든 뒤 서로의 데이터와 파일에 접근할 수 없는지 확인합니다.
 - 같은 계정으로 두 기기를 사용해 계획 가져오기, 타이머 복구와 일정 변경의 재조회를 확인합니다.
 - 휴대전화에서 HTTPS 설치와 오프라인 캐시, 완료 표시 재접속 동기화를 확인합니다.

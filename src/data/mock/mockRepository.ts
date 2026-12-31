@@ -162,7 +162,5 @@ const noServer = () => Promise.reject(new NotConnectedError('로그인 서버가
 export const mockAuthRepository: AuthRepository = {
   getAccount: () => reply(null),
   signInWithGoogle: noServer,
-  signInWithEmail: noServer,
-  signUp: noServer,
   signOut: noServer,
 }
