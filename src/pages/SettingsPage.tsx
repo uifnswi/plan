@@ -1,0 +1,112 @@
+import { X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
+import { routes } from '@/app/routes'
+import { Button, ButtonLink } from '@/components/Button'
+import { DatePicker } from '@/components/DatePicker'
+import { Switch } from '@/components/Switch'
+import { authRepository, isMock } from '@/data'
+import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
+import type { Settings } from '@/data/types'
+import { dateParts, shortDate, weekdayName } from '@/lib/date'
+import { notify } from '@/lib/notify'
+
+const alerts: { key: keyof Settings['notifications']; label: string; detail: string }[] = [
+  { key: 'exam', label: '시험', detail: '시험 7일 전, 3일 전, 하루 전에 알려요' },
+  { key: 'schedule', label: '학습 일정', detail: '공부를 시작할 시간에 알려요' },
+  { key: 'missed', label: '끝내지 못한 일정', detail: '하루가 끝날 때 남은 공부를 알려요' },
+  { key: 'replan', label: '자동 재조정', detail: '밀린 공부 때문에 일정을 바꿔야 할 때 알려요' },
+]
+const weekOrder = [1, 2, 3, 4, 5, 6, 0]
+
+const Section = ({ id, title, detail, children }: { id: string; title: string; detail: string; children: ReactNode }) => (
+  <section aria-labelledby={id} className="grid gap-x-14 gap-y-5 border-t border-ink py-9 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <div><h2 id={id} className="text-heading font-semibold">{title}</h2><p className="mt-2 text-muted">{detail}</p></div>
+    <div className="min-w-0">{children}</div>
+  </section>
+)
+
+export function SettingsPage() {
+  const settings = useSettings()
+  const account = useAccount()
+  const ai = useAiConnection()
+  const today = useToday()
+  const project = useActiveProject()
+  const { mutate: save } = useUpdateSettings()
+  const navigate = useNavigate()
+  const [restDate, setRestDate] = useState('')
+  const rest = settings.restWeekdays
+  const aiText = {
+    unavailable: ['연결 안 됨', '연결 기능을 준비하고 있어요. 준비되면 여기에서 연결할 수 있어요.'],
+    disconnected: ['연결 안 됨', '연결하면 AI 매니저로 계획을 만들고 고칠 수 있어요.'],
+    connected: ['연결됨', 'AI 매니저를 쓸 수 있어요.'],
+  }[ai.status]
+
+  return (
+    <div className="pt-2 md:pt-6">
+      <h1 className="mb-10 text-title font-semibold">설정</h1>
+
+      <Section id="weekly" title="매주 쉬는 요일" detail="고른 요일은 캘린더에 쉬는 날로 표시돼요.">
+        <div role="group" aria-label="매주 쉬는 요일" className="grid max-w-md grid-cols-7 gap-1.5">
+          {weekOrder.map((day) => {
+            const on = rest.includes(day)
+            return (
+              <button
+                key={day} type="button" aria-pressed={on} aria-label={`${weekdayName(day)}요일 쉬기`} disabled={!on && rest.length === 6}
+                onClick={() => save({ restWeekdays: on ? rest.filter((d) => d !== day) : [...rest, day] })}
+                className="grid aspect-square place-items-center rounded-full border border-ink/35 text-item font-medium transition-colors hover:border-ink disabled:opacity-40 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+              >{weekdayName(day)}</button>
+            )
+          })}
+        </div>
+        <p className="mt-4 text-caption text-muted">{rest.length === 6 ? '공부하는 요일이 하루는 있어야 해요.' : '이미 잡힌 일정은 옮겨지지 않아요. 캘린더에서 직접 옮겨 주세요.'}</p>
+      </Section>
+
+      <Section id="rest" title="따로 쉬는 날짜" detail="여행이나 약속처럼 요일과 상관없이 쉬는 날이에요.">
+        <form className="flex max-w-md gap-2" onSubmit={(e) => { e.preventDefault(); save({ restDates: [...new Set([...settings.restDates, restDate])].sort() }); setRestDate('') }}>
+          <DatePicker key={settings.restDates.length} label="쉬는 날짜" required period={project} min={today} value={restDate} onChange={setRestDate} />
+          <Button type="submit" className="!h-12">추가</Button>
+        </form>
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {settings.restDates.map((d) => (
+            <li key={d} className="flex items-center rounded-full border border-ink pl-4">{shortDate(d)} {dateParts(d).weekday}
+              <Button variant="quiet" size="icon" aria-label={`${shortDate(d)} 쉬는 날 삭제`} onClick={() => save({ restDates: settings.restDates.filter((x) => x !== d) })}><X size={16} /></Button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section id="alerts" title="알림" detail="지금은 선택만 저장돼요. 실제 알림은 아직 보내지 않아요.">
+        <ul>
+          {alerts.map((a) => (
+            <li key={a.key} className="flex items-center justify-between gap-5 border-b border-line py-3.5">
+              <div><p className="font-medium">{a.label}</p><p className="text-caption text-muted">{a.detail}</p></div>
+              <Switch label={`${a.label} 알림`} checked={settings.notifications[a.key]} onChange={(on) => save({ notifications: { ...settings.notifications, [a.key]: on } })} />
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section id="ai" title="ChatGPT 연결" detail="서비스 로그인과는 별개예요. 연결하지 않아도 다른 기능은 모두 쓸 수 있어요.">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div><p className="text-item font-semibold">{aiText[0]}</p><p className="text-muted">{aiText[1]}</p></div>
+          {ai.status !== 'connected' && <Button variant="outline" disabled>{ai.status === 'unavailable' ? '준비 중' : '연결하기'}</Button>}
+        </div>
+      </Section>
+
+      <Section id="account" title="계정" detail="이 서비스에 로그인하는 계정이에요.">
+        {account ? (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div><p className="text-item font-semibold">{account.name}</p><p className="text-muted">{account.email}</p></div>
+            <Button variant="outline" onClick={() => authRepository.signOut().then(() => navigate(routes.login.path), () => notify('로그아웃하지 못했어요. 다시 시도해 주세요.'))}>로그아웃</Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p>{isMock ? '로그인하지 않고 예시 데이터로 둘러보고 있어요.' : '로그인하지 않았어요.'}</p>
+            <ButtonLink to={routes.login.path} variant="outline">로그인 화면으로</ButtonLink>
+          </div>
+        )}
+      </Section>
+    </div>
+  )
+}

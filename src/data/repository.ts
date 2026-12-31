@@ -1,0 +1,73 @@
+import type {
+  Account, AiConnection, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
+  PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
+} from './types'
+
+/** 화면이 데이터에 닿는 유일한 통로. 백엔드가 준비되면 이 인터페이스의 구현만 교체한다. */
+export interface PlannerRepository {
+  /** 사용자 시간대 기준 오늘. mock은 예시 기간 안의 날짜로 고정한다. */
+  getToday(): Promise<string>
+
+  listProjects(): Promise<Project[]>
+  getCurrentProject(): Promise<Project>
+  setCurrentProject(id: string): Promise<Project>
+  createProject(input: NewProject): Promise<Project>
+  updateProject(id: string, patch: Partial<NewProject & Pick<Project, 'status'>>): Promise<Project>
+  /** 과목, 일정, 자료도 함께 지운다. 지금 프로젝트를 지우면 다른 프로젝트가 현재가 된다. 마지막 하나는 지울 수 없다. */
+  deleteProject(id: string): Promise<void>
+
+  listSubjects(projectId: string): Promise<Subject[]>
+  createSubject(projectId: string, input: NewSubject): Promise<Subject>
+  updateSubject(id: string, patch: Partial<NewSubject>): Promise<Subject>
+  /** 이 과목의 일정과 자료도 함께 지운다. */
+  deleteSubject(id: string): Promise<void>
+
+  /** from과 to를 모두 포함한다. */
+  listTasks(projectId: string, from: string, to: string): Promise<StudyTask[]>
+  createTask(input: NewTask): Promise<StudyTask>
+  /** done을 바꿀 때는 doneOn과 loggedSeconds도 함께 보낸다. */
+  updateTask(id: string, patch: TaskPatch): Promise<StudyTask>
+  deleteTask(id: string): Promise<void>
+  addStudyTime(taskId: string, seconds: number): Promise<StudyTask>
+  listFixedEvents(from: string, to: string): Promise<FixedEvent[]>
+  /** repeatUntil이 있으면 그날까지 매주 같은 요일에 만든다. */
+  createFixedEvent(input: NewFixedEvent, repeatUntil: string | null): Promise<void>
+  updateFixedEvent(id: string, patch: Partial<NewFixedEvent>): Promise<FixedEvent>
+  /** following이면 이 일정부터 뒤로 반복되는 일정을 모두 지운다. */
+  deleteFixedEvent(id: string, scope: 'one' | 'following'): Promise<void>
+
+  listMaterials(projectId: string): Promise<Material[]>
+  createMaterial(input: NewMaterial): Promise<Material>
+  /** content를 링크나 null로 바꾸면 전에 넣은 파일은 지운다. */
+  updateMaterial(id: string, patch: Partial<NewMaterial>): Promise<Material>
+  /** 연결된 일정은 남기고 연결만 끊는다. */
+  deleteMaterial(id: string): Promise<void>
+  /** 전에 넣은 파일이 있으면 바꾼다. */
+  setMaterialFile(id: string, file: File): Promise<Material>
+  getMaterialFile(id: string): Promise<Blob>
+
+  getReport(projectId: string, range: ReportRange): Promise<Report>
+
+  getSettings(): Promise<Settings>
+  updateSettings(patch: Partial<Settings>): Promise<Settings>
+
+  getAiConnection(): Promise<AiConnection>
+  /** AI 연결 없이 보여 줄 수 있는 예시 요청. 실제 서비스에서는 빈 목록이어도 된다. */
+  listExampleRequests(): Promise<string[]>
+  requestProposal(projectId: string, request: string): Promise<PlanProposal>
+  /** 승인해야만 일정이 바뀐다. */
+  resolveProposal(proposalId: string, approved: boolean): Promise<PlanHistoryItem>
+  listPlanHistory(): Promise<PlanHistoryItem[]>
+}
+
+/** 서비스 로그인. ChatGPT 연결과는 별개다. */
+export interface AuthRepository {
+  getAccount(): Promise<Account | null>
+  signInWithGoogle(): Promise<void>
+  signInWithEmail(email: string, password: string): Promise<void>
+  signUp(input: { name: string; email: string; password: string }): Promise<void>
+  signOut(): Promise<void>
+}
+
+/** 기능이 아직 서버에 연결되지 않았을 때 */
+export class NotConnectedError extends Error {}

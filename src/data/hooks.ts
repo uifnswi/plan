@@ -1,0 +1,206 @@
+import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { addDays } from '@/lib/date'
+import { notify } from '@/lib/notify'
+import { authRepository, repository } from '.'
+import type {
+  FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportRange, Settings, StudyTask, Subject,
+} from './types'
+
+const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
+
+export const useToday = () => useSuspenseQuery(read(['today'], () => repository.getToday())).data
+export const useProjects = () => useSuspenseQuery(read(['projects'], () => repository.listProjects())).data
+export const useActiveProject = () => useSuspenseQuery(read(['project', 'current'], () => repository.getCurrentProject())).data
+export const useSettings = () => useSuspenseQuery(read(['settings'], () => repository.getSettings())).data
+export const useAccount = () => useSuspenseQuery(read(['account'], () => authRepository.getAccount())).data
+export const useAiConnection = () => useSuspenseQuery(read(['ai-connection'], () => repository.getAiConnection())).data
+export const useExampleRequests = () => useSuspenseQuery(read(['ai-examples'], () => repository.listExampleRequests())).data
+export const usePlanHistory = () => useSuspenseQuery(read(['plan-history'], () => repository.listPlanHistory())).data
+
+export function useSubjects() {
+  const project = useActiveProject()
+  const { data } = useSuspenseQuery(read(['subjects', project.id], () => repository.listSubjects(project.id)))
+  const byId = (id: string): Subject => {
+    const subject = data.find((s) => s.id === id)
+    if (!subject) throw new Error(`과목을 찾을 수 없음: ${id}`)
+    return subject
+  }
+  return { subjects: data, byId }
+}
+
+export function useTasks(from: string, to: string) {
+  const project = useActiveProject()
+  return useSuspenseQuery(read(['tasks', project.id, from, to], () => repository.listTasks(project.id, from, to))).data
+}
+/** 프로젝트의 모든 일정. 캘린더에서 앞뒤 달까지 보이므로 기간보다 넉넉하게 읽는다. */
+export function useProjectTasks() {
+  const project = useActiveProject()
+  return useTasks(addDays(project.startDate, -45), addDays(project.endDate, 45))
+}
+export function useTodayTasks() {
+  const today = useToday()
+  return useTasks(today, today)
+}
+export const useFixedEvents = (from: string, to: string) =>
+  useSuspenseQuery(read(['fixed-events', from, to], () => repository.listFixedEvents(from, to))).data
+
+export function useMaterials() {
+  const project = useActiveProject()
+  return useSuspenseQuery(read(['materials', project.id], () => repository.listMaterials(project.id))).data
+}
+/** 파일은 클 수 있어 화면을 떠나면 바로 비운다. */
+export const useMaterialFile = (id: string) =>
+  useSuspenseQuery({ ...read(['material-file', id], () => repository.getMaterialFile(id)), gcTime: 0 }).data
+
+export function useReport(range: ReportRange) {
+  const project = useActiveProject()
+  return useSuspenseQuery(read(['report', project.id, range], () => repository.getReport(project.id, range))).data
+}
+
+/** 저장한 뒤 관련된 화면을 새로 읽는다. */
+function useSave<V, R>(save: (v: V) => Promise<R>, stale: string[], failure = '저장하지 못했어요. 다시 시도해 주세요.') {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: save,
+    onSuccess: () => Promise.all(stale.map((key) => client.invalidateQueries({ queryKey: [key] }))),
+    onError: () => notify(failure),
+  })
+}
+
+/** 화면을 먼저 바꾸고, 저장에 실패하면 서버 상태로 되돌린다. */
+function useTaskMutation<V extends { id: string }>(
+  save: (v: V) => Promise<unknown>,
+  optimistic: (task: StudyTask, v: V) => StudyTask | null,
+) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: save,
+    onMutate: (v) => {
+      client.setQueriesData<StudyTask[]>({ queryKey: ['tasks'] }, (list) =>
+        list?.flatMap((t) => (t.id === v.id ? (optimistic(t, v) ?? []) : t)),
+      )
+    },
+    onSuccess: (_result, v) => {
+      // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
+      if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
+      void client.invalidateQueries({ queryKey: ['report'] })
+    },
+    onError: () => {
+      notify('저장하지 못해 원래대로 되돌렸어요. 다시 시도해 주세요.')
+      return client.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+}
+
+/** 오늘 끝낸 것으로 표시하거나 완료를 취소한다. 취소하면 직접 적은 시간은 지우고 타이머 시간은 남긴다. */
+export function useSetTaskDone() {
+  const today = useToday()
+  const change = (done: boolean) => ({ done, doneOn: done ? today : null, loggedSeconds: 0 })
+  return useTaskMutation(
+    (v: { id: string; done: boolean }) => repository.updateTask(v.id, change(v.done)),
+    (t, v) => ({ ...t, ...change(v.done) }),
+  )
+}
+/** 공부한 날과 시간을 직접 적어 끝낸다. */
+export const useLogStudy = () =>
+  useTaskMutation(
+    ({ id, ...log }: { id: string; doneOn: string; loggedSeconds: number }) => repository.updateTask(id, { done: true, ...log }),
+    (t, v) => ({ ...t, done: true, doneOn: v.doneOn, loggedSeconds: v.loggedSeconds }),
+  )
+export const useAddStudyTime = () =>
+  useTaskMutation(
+    (v: { id: string; seconds: number }) => repository.addStudyTime(v.id, v.seconds),
+    (t, v) => ({ ...t, studiedSeconds: t.studiedSeconds + v.seconds }),
+  )
+export const useUpdateTask = () =>
+  useTaskMutation(
+    (v: { id: string; patch: Partial<NewTask> }) => repository.updateTask(v.id, v.patch),
+    (t, v) => ({ ...t, ...v.patch }),
+  )
+export const useDeleteTask = () => useTaskMutation((v: { id: string }) => repository.deleteTask(v.id), () => null)
+export const useCreateTask = () => useSave((v: NewTask) => repository.createTask(v), ['tasks', 'report'])
+
+export const useCreateProject = () => useSave((v: NewProject) => repository.createProject(v), ['projects'])
+export const useUpdateProject = () =>
+  useSave((v: { id: string; patch: Partial<NewProject & Pick<Project, 'status'>> }) => repository.updateProject(v.id, v.patch), ['projects', 'project', 'report'])
+export const useDeleteProject = () => useSave((id: string) => repository.deleteProject(id), ['projects', 'project'], '삭제하지 못했어요. 다시 시도해 주세요.')
+export const useSwitchProject = () => useSave((id: string) => repository.setCurrentProject(id), ['project'])
+
+export function useSaveSubject() {
+  const project = useActiveProject()
+  return useSave(
+    (v: { id?: string; input: NewSubject }) =>
+      v.id ? repository.updateSubject(v.id, v.input) : repository.createSubject(project.id, v.input),
+    ['subjects'],
+  )
+}
+export function useDeleteSubject() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => repository.deleteSubject(id),
+    onSuccess: (_result, id) => {
+      // 과목이 먼저 사라지면 남은 일정이 없는 과목을 찾게 되므로, 딸린 것부터 지운다.
+      client.setQueriesData<StudyTask[]>({ queryKey: ['tasks'] }, (list) => list?.filter((t) => t.subjectId !== id))
+      client.setQueriesData<Material[]>({ queryKey: ['materials'] }, (list) => list?.filter((m) => m.subjectId !== id))
+      client.removeQueries({ queryKey: ['report'] })
+      client.setQueriesData<Subject[]>({ queryKey: ['subjects'] }, (list) => list?.filter((s) => s.id !== id))
+    },
+    onError: () => notify('삭제하지 못했어요. 다시 시도해 주세요.'),
+  })
+}
+
+/** 자료를 저장하고, 새로 고른 파일이 있으면 이어서 올린다. */
+export const useSaveMaterial = () =>
+  useSave(async (v: { id?: string; input: NewMaterial; file?: File }) => {
+    const saved = v.id ? await repository.updateMaterial(v.id, v.input) : await repository.createMaterial(v.input)
+    if (!v.file) return saved
+    try {
+      return await repository.setMaterialFile(saved.id, v.file)
+    } catch {
+      notify('자료는 저장했지만 파일은 넣지 못했어요. 수정에서 다시 넣어 주세요.')
+      return saved
+    }
+  }, ['materials', 'material-file'])
+export const useDeleteMaterial = () =>
+  useSave((id: string) => repository.deleteMaterial(id), ['materials', 'tasks'], '삭제하지 못했어요. 다시 시도해 주세요.')
+export const useUpdateMaterial = () =>
+  useSave((v: { id: string; patch: Partial<NewMaterial> }) => repository.updateMaterial(v.id, v.patch), ['materials'])
+
+export const useCreateFixedEvent = () =>
+  useSave((v: { input: NewFixedEvent; repeatUntil: string | null }) => repository.createFixedEvent(v.input, v.repeatUntil), ['fixed-events'])
+export const useDeleteFixedEvent = () =>
+  useSave((v: { id: string; scope: 'one' | 'following' }) => repository.deleteFixedEvent(v.id, v.scope), ['fixed-events'], '삭제하지 못했어요. 다시 시도해 주세요.')
+export function useUpdateFixedEvent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; patch: Partial<NewFixedEvent> }) => repository.updateFixedEvent(v.id, v.patch),
+    onMutate: (v) => {
+      client.setQueriesData<FixedEvent[]>({ queryKey: ['fixed-events'] }, (list) => list?.map((e) => (e.id === v.id ? { ...e, ...v.patch } : e)))
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ['fixed-events'] }),
+    onError: () => {
+      notify('저장하지 못해 원래대로 되돌렸어요. 다시 시도해 주세요.')
+      return client.invalidateQueries({ queryKey: ['fixed-events'] })
+    },
+  })
+}
+
+export function useUpdateSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: Partial<Settings>) => repository.updateSettings(patch),
+    onMutate: (patch) => { client.setQueryData<Settings>(['settings'], (old) => old && { ...old, ...patch }) },
+    onSuccess: () => client.invalidateQueries({ queryKey: ['report'] }),
+    onError: () => {
+      notify('설정을 저장하지 못했어요. 다시 시도해 주세요.')
+      return client.invalidateQueries({ queryKey: ['settings'] })
+    },
+  })
+}
+
+export function useRequestProposal() {
+  const project = useActiveProject()
+  return useSave((text: string) => repository.requestProposal(project.id, text), [], '수정안을 만들지 못했어요. 다시 시도해 주세요.')
+}
+export const useResolveProposal = () =>
+  useSave((v: { id: string; approved: boolean }) => repository.resolveProposal(v.id, v.approved), ['tasks', 'report', 'plan-history'])

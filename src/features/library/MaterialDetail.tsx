@@ -1,0 +1,38 @@
+import { BookOpen, Paperclip, Play } from 'lucide-react'
+import { readerPath } from '@/app/routes'
+import { Button, ButtonLink } from '@/components/Button'
+import { SubjectShape } from '@/components/SubjectShape'
+import type { Material, Subject } from '@/data/types'
+import { viewableOf } from './content'
+import { Contents, ProgressForm } from './MaterialProgress'
+
+const openLabel = { pdf: 'PDF 열기', image: '이미지 열기', youtube: '강의 보기', site: '열기' }
+
+export function MaterialDetail({ material: m, subject, onEdit }: { material: Material; subject: Subject; onEdit: () => void }) {
+  const ratio = m.completed / m.total
+  const view = viewableOf(m.content)
+  return (
+    <section aria-label={`${m.title} 상세`} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-16">
+      <div>
+        <p className="text-muted">{subject.name}, {m.source}</p>
+        <h2 className="mt-1 text-title font-semibold">{m.title}</h2>
+        <div className="mt-6 flex flex-wrap gap-2">
+          {view
+            ? <ButtonLink to={readerPath(m.id)}>{view.kind === 'youtube' ? <Play size={17} fill="currentColor" /> : <BookOpen size={18} />}{openLabel[view.kind]}</ButtonLink>
+            : <Button onClick={onEdit}><Paperclip size={18} />PDF나 링크 연결하기</Button>}
+          <Button variant="outline" aria-label={`${m.title} 수정`} onClick={onEdit}>수정</Button>
+        </div>
+        {!view && <p className="mt-3 text-caption text-muted">PDF, 이미지, 유튜브나 강의 주소를 연결하면 여기서 열어 볼 수 있어요.</p>}
+        <div className="mt-8 mb-8 flex items-center gap-6">
+          <SubjectShape shape={subject.shape} color={subject.color} fill={ratio} done={ratio >= 1} size={132} stroke={1.75} className="max-sm:size-26" />
+          <div>
+            <p className="text-heading font-semibold">{m.total}{m.unit} 중 {m.completed}{m.unit}</p>
+            <p className="text-muted">{Math.round(ratio * 100)}% 마쳤어요</p>
+          </div>
+        </div>
+        <ProgressForm material={m} />
+      </div>
+      <Contents material={m} subject={subject} />
+    </section>
+  )
+}

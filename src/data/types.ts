@@ -1,0 +1,153 @@
+/** 화면과 백엔드가 공유하는 도메인 타입. 날짜는 'YYYY-MM-DD', 시각은 'HH:mm', 시간 길이는 초/분 단위 정수. */
+export type SubjectId = string
+export type ColorToken = 'sky' | 'lime' | 'butter' | 'pink' | 'lilac' | 'apricot'
+export type ShapeKind = 'scallop' | 'blossom' | 'clover' | 'pebble' | 'hexagon'
+
+export interface Project {
+  id: string
+  name: string
+  startDate: string
+  endDate: string
+  status: 'active' | 'completed'
+}
+
+export interface Subject {
+  id: SubjectId
+  projectId: string
+  name: string
+  goal: string
+  currentLevel: string
+  /** 아직 정하지 않았으면 null */
+  examDate: string | null
+  priority: 1 | 2 | 3
+  minimumFrequency: string
+  note?: string
+  /** 전체 분량 대비 끝낸 비율 0~1 */
+  progress: number
+  color: ColorToken
+  shape: ShapeKind
+}
+
+export interface StudyTask {
+  id: string
+  subjectId: SubjectId
+  materialId?: string
+  date: string
+  startTime: string
+  title: string
+  scope: string
+  plannedMinutes: number
+  /** 타이머로 잰 시간. 일정 날짜의 공부로 센다. */
+  studiedSeconds: number
+  done: boolean
+  /** 실제로 끝낸 날. 일정 날짜보다 늦거나 이를 수 있다. 끝내지 않았으면 null */
+  doneOn: string | null
+  /** 끝내면서 직접 적은 시간. doneOn의 공부로 센다. */
+  loggedSeconds: number
+}
+
+export type MaterialKind = 'textbook' | 'workbook' | 'youtube' | 'course' | 'coding' | 'custom'
+
+export interface MaterialSection {
+  id: string
+  title: string
+  range: string
+  done: boolean
+}
+
+/** 앱에서 열어 볼 내용. 파일의 본문은 getMaterialFile로 따로 받는다. */
+export type MaterialContent =
+  | { type: 'file'; name: string; mimeType: string }
+  | { type: 'link'; url: string }
+
+export interface Material {
+  id: string
+  subjectId: SubjectId
+  kind: MaterialKind
+  title: string
+  source: string
+  /** 분량의 단위. 예: 쪽, 강, 문제 */
+  unit: string
+  total: number
+  completed: number
+  sections: MaterialSection[]
+  content: MaterialContent | null
+}
+
+export type AiConnectionStatus = 'unavailable' | 'disconnected' | 'connected'
+export interface AiConnection {
+  provider: 'chatgpt'
+  status: AiConnectionStatus
+}
+
+/** 공부가 아닌 고정 일정. 이 시간에는 계획을 넣지 않는다. */
+export interface FixedEvent {
+  id: string
+  title: string
+  date: string
+  startTime: string
+  endTime: string
+  /** 매주 반복으로 함께 만든 일정끼리 같은 값. 한 번뿐이면 null */
+  repeatId: string | null
+}
+
+export type NewTask = Omit<StudyTask, 'id' | 'studiedSeconds' | 'done' | 'doneOn' | 'loggedSeconds'>
+export type TaskPatch = Partial<NewTask & Pick<StudyTask, 'done' | 'doneOn' | 'loggedSeconds'>>
+export type NewFixedEvent = Omit<FixedEvent, 'id' | 'repeatId'>
+export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate'>
+export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress'>
+export type NewMaterial = Omit<Material, 'id'>
+
+export interface Settings {
+  notifications: { exam: boolean; schedule: boolean; missed: boolean; replan: boolean }
+  /** 매주 쉬는 요일. 일요일 0 ~ 토요일 6. 일곱 요일을 모두 넣을 수는 없다. */
+  restWeekdays: number[]
+  /** 요일과 상관없이 쉬는 날짜 */
+  restDates: string[]
+}
+
+export interface Account { name: string; email: string }
+
+export type ReportRange = 'day' | 'week' | 'month'
+export interface TimePair { plannedMinutes: number; studiedMinutes: number }
+export interface Report {
+  from: string
+  to: string
+  buckets: ({ label: string; isNow: boolean } & TimePair)[]
+  bySubject: ({ subjectId: SubjectId } & TimePair)[]
+  /** 기간 시작부터 오늘까지. 아직 오지 않은 날의 계획은 넣지 않는다. */
+  soFar: TimePair & { taskCount: number; doneCount: number }
+  /** 바로 앞 기간의 같은 시점까지 공부한 시간 */
+  previousStudiedMinutes: number
+  streakDays: number
+  recentDays: ({ date: string; rest: boolean } & TimePair)[]
+}
+
+export interface TaskSlot { date: string; startTime: string; plannedMinutes: number }
+export interface PlanChange {
+  id: string
+  subjectId: SubjectId
+  title: string
+  scope: string
+  /** 새로 넣는 일정이면 null */
+  before: TaskSlot | null
+  after: TaskSlot
+  /** 기존 일정을 옮길 때 */
+  taskId?: string
+}
+export interface PlanProposal {
+  id: string
+  request: string
+  summary: string
+  changes: PlanChange[]
+  /** example: 정해진 규칙으로 만든 예시. 화면에 AI의 답이 아니라고 밝힌다. */
+  source: 'ai' | 'example'
+}
+export interface PlanHistoryItem {
+  id: string
+  date: string
+  request: string
+  changeCount: number
+  result: 'approved' | 'rejected'
+  source: PlanProposal['source']
+}

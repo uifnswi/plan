@@ -1,0 +1,133 @@
+import { useCalendarController } from '@fullcalendar/react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { routes } from '@/app/routes'
+import { Button } from '@/components/Button'
+import { FilterTabs } from '@/components/FilterTabs'
+import { SubjectShape } from '@/components/SubjectShape'
+import { useActiveProject, useFixedEvents, useProjectTasks, useSettings, useSubjects, useToday, useUpdateFixedEvent, useUpdateTask } from '@/data/hooks'
+import type { TaskSlot } from '@/data/types'
+import { FixedEventEditor } from '@/features/calendar/FixedEventEditor'
+import { PlanCalendar, type CalendarView } from '@/features/calendar/PlanCalendar'
+import { TaskEditor } from '@/features/calendar/TaskEditor'
+import { addDays, dateParts, dateRange, shortDate, weekStart, weekdayName, weekdayOf } from '@/lib/date'
+import { useIsMobile, useMediaQuery } from '@/lib/useMediaQuery'
+
+const views: { value: CalendarView; label: string }[] = [
+  { value: 'timeGridDay', label: '일간' },
+  { value: 'timeGridWeek', label: '주간' },
+  { value: 'dayGridMonth', label: '월간' },
+]
+
+function titleOf(view: CalendarView, start: string, end: string) {
+  if (view === 'timeGridDay') return `${shortDate(start)} ${dateParts(start).weekday}`
+  if (view === 'timeGridWeek') {
+    const last = addDays(end, -1)
+    return `${shortDate(start)}~${dateParts(last).month === dateParts(start).month ? `${dateParts(last).day}일` : shortDate(last)}`
+  }
+  // 월간 보기의 첫 칸은 지난달일 수 있어 둘째 주로 달을 정한다.
+  const mid = addDays(start, 10)
+  return `${mid.slice(0, 4)}년 ${dateParts(mid).month}월`
+}
+
+export function CalendarPage() {
+  const today = useToday()
+  const project = useActiveProject()
+  const settings = useSettings()
+  const { subjects, byId } = useSubjects()
+  const compact = useIsMobile()
+  const tight = useMediaQuery('(max-width: 1099px)')
+  const controller = useCalendarController()
+  const update = useUpdateTask()
+  const updateFixed = useUpdateFixedEvent()
+
+  const from = addDays(project.startDate, -45)
+  const to = addDays(project.endDate, 45)
+  const tasks = useProjectTasks()
+  const fixedEvents = useFixedEvents(from, to)
+
+  const [initialView] = useState<CalendarView>(compact ? 'timeGridDay' : 'timeGridWeek')
+  const [range, setRange] = useState(() => ({
+    view: initialView,
+    start: compact ? today : weekStart(today),
+    end: addDays(compact ? today : weekStart(today), compact ? 1 : 7),
+  }))
+  const [hidden, setHidden] = useState<string[]>([])
+  const [editor, setEditor] = useState<{ taskId?: string; fixedId?: string; slot?: TaskSlot } | null>(null)
+  const [adding, setAdding] = useState<'task' | 'fixed'>('task')
+  const add = (slot: TaskSlot) => { setAdding('task'); setEditor({ slot }) }
+
+  const isRest = (date: string) => settings.restWeekdays.includes(weekdayOf(date)) || settings.restDates.includes(date)
+  const shown = tasks.filter((t) => !hidden.includes(t.subjectId))
+  const editing = tasks.find((t) => t.id === editor?.taskId)
+  const editingFixed = fixedEvents.find((e) => e.id === editor?.fixedId)
+  const kindTabs = <div className="mb-5"><FilterTabs label="일정 종류" options={[{ value: 'task', label: '공부' }, { value: 'fixed', label: '고정 일정' }]} value={adding} onChange={setAdding} /></div>
+  const newSlot: TaskSlot = {
+    date: today >= range.start && today < range.end ? today : range.view === 'dayGridMonth' ? `${addDays(range.start, 10).slice(0, 8)}01` : range.start,
+    startTime: '09:00', plannedMinutes: 60,
+  }
+
+  return (
+    <div className="pt-2 md:pt-6">
+      <div className="flex items-end justify-between gap-2 max-md:items-center">
+        <h1 className="text-[1.625rem] leading-tight whitespace-nowrap font-semibold tracking-tight md:text-title" aria-live="polite">{titleOf(range.view, range.start, range.end)}</h1>
+        <div className="flex items-center max-md:-mr-3 md:gap-1">
+          <Button variant="quiet" size="icon" aria-label="이전" onClick={() => controller.prev()}><ChevronLeft size={22} /></Button>
+          <Button variant="quiet" className="!px-2 md:!px-3" onClick={() => controller.gotoDate(today)}>오늘</Button>
+          <Button variant="quiet" size="icon" aria-label="다음" onClick={() => controller.next()}><ChevronRight size={22} /></Button>
+        </div>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <FilterTabs label="보기" options={views} value={range.view} onChange={(v) => controller.changeView(v)} />
+        <Button onClick={() => add(newSlot)} aria-label="일정 추가" className="max-sm:size-11 max-sm:!px-0" disabled={!subjects.length}><Plus size={19} /><span className="max-sm:sr-only">일정 추가</span></Button>
+      </div>
+      <div role="group" aria-label="과목 필터" className="-mx-5 mt-3 flex gap-1 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:mx-0 md:px-0">
+        {subjects.map((s) => {
+          const on = !hidden.includes(s.id)
+          return (
+            <button key={s.id} type="button" aria-pressed={on} onClick={() => setHidden(on ? [...hidden, s.id] : hidden.filter((x) => x !== s.id))} className={`flex h-11 shrink-0 items-center gap-2 rounded-full pr-3 pl-1.5 hover:bg-ink/8 ${on ? 'font-medium' : 'text-muted line-through'}`}>
+              <SubjectShape shape={s.shape} color={s.color} fill={on ? 1 : 0} size={24} />{s.name}
+            </button>
+          )
+        })}
+      </div>
+
+      {compact && range.view === 'timeGridDay' && (
+        <div className="mt-3 grid grid-cols-7 border-b border-ink pb-2">
+          {dateRange(weekStart(range.start), addDays(weekStart(range.start), 6)).map((d) => (
+            <button key={d} type="button" aria-current={d === range.start ? 'date' : undefined} aria-label={`${shortDate(d)} ${dateParts(d).weekday}`} onClick={() => controller.gotoDate(d)} className="group flex flex-col items-center gap-1 py-1">
+              <span className="text-caption text-muted">{weekdayName(weekdayOf(d))}</span>
+              <span className="grid size-9 place-items-center rounded-full font-semibold group-aria-[current]:bg-ink group-aria-[current]:text-paper">{dateParts(d).day}</span>
+              <span className={`size-1.5 rounded-full ${d === today ? 'bg-ink' : ''}`} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-4 max-md:-mx-3">
+        <PlanCalendar
+          controller={controller} initialView={initialView} initialDate={today} today={today}
+          tasks={shown} fixedEvents={fixedEvents} subjectOf={byId} isRest={isRest} compact={compact} tight={tight}
+          onRange={(view, start, end) => setRange((r) => (r.view === view && r.start === start && r.end === end ? r : { view, start, end }))}
+          onOpenTask={(taskId) => setEditor({ taskId })}
+          onPickSlot={(slot, allDay) => {
+            // 작은 화면의 월간 보기는 날짜를 고르는 용도다.
+            if (compact && allDay) { controller.gotoDate(slot.date); controller.changeView('timeGridDay') }
+            else if (subjects.length) add(slot)
+          }}
+          onMove={(id, patch) => update.mutate({ id, patch })}
+          onOpenFixed={(fixedId) => setEditor({ fixedId })}
+          onMoveFixed={(id, patch) => updateFixed.mutate({ id, patch })}
+        />
+      </div>
+      <p className="mt-4 text-caption text-muted">일정을 끌면 날짜와 시간이 바뀌어요. {compact && '휴대전화에서는 길게 누른 뒤 끌어 주세요. '}빗금은 쉬는 날이고, <Link to={routes.settings.path} className="font-medium text-ink underline underline-offset-4">설정</Link>에서 고를 수 있어요.</p>
+
+      {editing && <TaskEditor task={editing} onClose={() => setEditor(null)} />}
+      {editingFixed && <FixedEventEditor event={editingFixed} onClose={() => setEditor(null)} />}
+      {editor?.slot && (adding === 'task'
+        ? <TaskEditor slot={editor.slot} top={kindTabs} onClose={() => setEditor(null)} />
+        : <FixedEventEditor slot={editor.slot} top={kindTabs} onClose={() => setEditor(null)} />)}
+    </div>
+  )
+}

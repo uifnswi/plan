@@ -1,0 +1,80 @@
+import type { AuthRepository, PlannerRepository } from './repository'
+
+const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(base + path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  if (!response.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${response.status}`)
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+async function requestFile(path: string): Promise<Blob> {
+  const response = await fetch(base + path, { credentials: 'include' })
+  if (!response.ok) throw new Error(`GET ${path}: ${response.status}`)
+  return response.blob()
+}
+
+const send = <T,>(method: string, path: string, body?: unknown) =>
+  request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+const id = encodeURIComponent
+const query = (params: Record<string, string>) => `?${new URLSearchParams(params)}`
+
+/** 경로는 제안이며 아직 서버와 맞춰 보지 않았다. 실제 API가 정해지면 이 파일만 고친다. */
+export const httpRepository: PlannerRepository = {
+  getToday: () => request('/today'),
+
+  listProjects: () => request('/projects'),
+  getCurrentProject: () => request('/projects/current'),
+  setCurrentProject: (projectId) => send('PUT', '/projects/current', { projectId }),
+  createProject: (input) => send('POST', '/projects', input),
+  updateProject: (p, patch) => send('PATCH', `/projects/${id(p)}`, patch),
+  deleteProject: (p) => send('DELETE', `/projects/${id(p)}`),
+
+  listSubjects: (p) => request(`/projects/${id(p)}/subjects`),
+  createSubject: (p, input) => send('POST', `/projects/${id(p)}/subjects`, input),
+  updateSubject: (s, patch) => send('PATCH', `/subjects/${id(s)}`, patch),
+  deleteSubject: (s) => send('DELETE', `/subjects/${id(s)}`),
+
+  listTasks: (p, from, to) => request(`/projects/${id(p)}/tasks${query({ from, to })}`),
+  createTask: (input) => send('POST', '/tasks', input),
+  updateTask: (t, patch) => send('PATCH', `/tasks/${id(t)}`, patch),
+  deleteTask: (t) => send('DELETE', `/tasks/${id(t)}`),
+  addStudyTime: (t, seconds) => send('POST', `/tasks/${id(t)}/study-time`, { seconds }),
+  listFixedEvents: (from, to) => request(`/fixed-events${query({ from, to })}`),
+  createFixedEvent: (input, repeatUntil) => send('POST', '/fixed-events', { ...input, repeatUntil }),
+  updateFixedEvent: (e, patch) => send('PATCH', `/fixed-events/${id(e)}`, patch),
+  deleteFixedEvent: (e, scope) => send('DELETE', `/fixed-events/${id(e)}${query({ scope })}`),
+
+  listMaterials: (p) => request(`/projects/${id(p)}/materials`),
+  createMaterial: (input) => send('POST', '/materials', input),
+  updateMaterial: (m, patch) => send('PATCH', `/materials/${id(m)}`, patch),
+  deleteMaterial: (m) => send('DELETE', `/materials/${id(m)}`),
+  setMaterialFile: (m, file) =>
+    request(`/materials/${id(m)}/file${query({ name: file.name })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),
+  getMaterialFile: (m) => requestFile(`/materials/${id(m)}/file`),
+
+  getReport: (p, range) => request(`/projects/${id(p)}/report${query({ range })}`),
+
+  getSettings: () => request('/settings'),
+  updateSettings: (patch) => send('PATCH', '/settings', patch),
+
+  getAiConnection: () => request('/ai/connection'),
+  listExampleRequests: () => request('/ai/examples'),
+  requestProposal: (p, text) => send('POST', `/projects/${id(p)}/proposals`, { request: text }),
+  resolveProposal: (x, approved) => send('POST', `/proposals/${id(x)}/resolution`, { approved }),
+  listPlanHistory: () => request('/proposals/history'),
+}
+
+export const httpAuthRepository: AuthRepository = {
+  getAccount: () => request('/auth/account'),
+  // OAuth는 화면 이동으로 시작한다.
+  signInWithGoogle: async () => window.location.assign(`${base}/auth/google`),
+  signInWithEmail: (email, password) => send('POST', '/auth/sign-in', { email, password }),
+  signUp: (input) => send('POST', '/auth/sign-up', input),
+  signOut: () => send('POST', '/auth/sign-out'),
+}

@@ -1,0 +1,89 @@
+import { Trash2 } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Button } from '@/components/Button'
+import { DatePicker } from '@/components/DatePicker'
+import { Field, TextInput } from '@/components/Field'
+import { Select } from '@/components/Select'
+import { Sheet } from '@/components/Sheet'
+import { SubjectShape } from '@/components/SubjectShape'
+import { TimePicker } from '@/components/TimePicker'
+import { useActiveProject, useCreateTask, useDeleteTask, useMaterials, useSubjects, useToday, useUpdateTask } from '@/data/hooks'
+import type { StudyTask, TaskSlot } from '@/data/types'
+import { useTimer } from '@/features/timer/TimerProvider'
+import { StudyLog } from '@/features/today/StudyLog'
+import { duration, shortDate } from '@/lib/date'
+import { notify } from '@/lib/notify'
+
+/** 일정 추가와 수정에 함께 쓴다. */
+export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slot?: TaskSlot; top?: ReactNode; onClose: () => void }) {
+  const { subjects, byId } = useSubjects()
+  const project = useActiveProject()
+  const materials = useMaterials()
+  const timer = useTimer()
+  const create = useCreateTask()
+  const update = useUpdateTask()
+  const remove = useDeleteTask()
+  const today = useToday()
+  const [logging, setLogging] = useState(false)
+  const start = task ?? slot
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    const text = (k: string) => String(f.get(k)).trim()
+    const input = {
+      subjectId: text('subjectId'), title: text('title'), scope: text('scope'), date: text('date'),
+      startTime: text('startTime'), plannedMinutes: Number(f.get('plannedMinutes')), materialId: text('materialId') || undefined,
+    }
+    if (task) update.mutate({ id: task.id, patch: input })
+    else create.mutate(input, { onSuccess: () => notify('일정을 추가했어요') })
+    onClose()
+  }
+
+  // 오늘 일정은 바로 끝내고, 다른 날 일정은 언제 공부했는지 묻는다.
+  const toggleDone = (t: StudyTask) => {
+    if (!t.done && t.date !== today) return setLogging(true)
+    timer.setDone(t.id, !t.done)
+    onClose()
+  }
+  if (task && logging) return <StudyLog key="log" task={task} onClose={onClose} />
+
+  return (
+    <Sheet title={task ? '일정 수정' : '일정 추가'} onClose={onClose}>
+      {top}
+      {task?.done && task.doneOn && (
+        <div className="mb-6 flex items-center justify-between gap-3 border-y border-line py-3">
+          <p>{task.doneOn === today ? '오늘' : `${shortDate(task.doneOn)}에`} 끝냈어요. {duration((task.studiedSeconds + task.loggedSeconds) / 60)} 공부했어요.</p>
+          <Button variant="quiet" className="-mr-3 !px-3" onClick={() => setLogging(true)}>기록 고치기</Button>
+        </div>
+      )}
+      <form onSubmit={submit} className="space-y-5">
+        <Field label="과목">
+          <Select name="subjectId" defaultValue={task?.subjectId} options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} />
+        </Field>
+        <Field label="할 공부"><TextInput name="title" required defaultValue={task?.title} placeholder="예: Part 5 관계사" /></Field>
+        <Field label="범위"><TextInput name="scope" defaultValue={task?.scope} placeholder="예: 142~158쪽" /></Field>
+        <Field label="자료">
+          <Select
+            name="materialId" defaultValue={task?.materialId ?? ''}
+            options={[{ value: '', label: '연결 안 함' }, ...materials.map((m) => ({ value: m.id, label: m.title, detail: byId(m.subjectId).name }))]}
+          />
+        </Field>
+        <Field label="날짜"><DatePicker name="date" required period={project} defaultValue={start?.date} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="시작"><TimePicker name="startTime" required defaultValue={start?.startTime} /></Field>
+          <Field label="공부할 시간(분)"><TextInput type="number" name="plannedMinutes" required min={5} max={600} step={5} inputMode="numeric" defaultValue={start?.plannedMinutes} /></Field>
+        </div>
+        <div className="flex gap-2 pt-3">
+          <Button type="submit" size="lg" className="flex-1">{task ? '저장하기' : '추가하기'}</Button>
+          {task && <Button variant="outline" size="lg" onClick={() => toggleDone(task)}>{task.done ? '완료 취소' : '완료'}</Button>}
+        </div>
+        {task && (
+          <Button variant="quiet" className="-ml-3 !text-danger" onClick={() => { remove.mutate({ id: task.id }); notify('일정을 삭제했어요'); onClose() }}>
+            <Trash2 size={18} />일정 삭제
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  )
+}

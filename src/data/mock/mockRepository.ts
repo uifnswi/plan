@@ -1,0 +1,167 @@
+import { addDays, weekdayOf } from '@/lib/date'
+import { NotConnectedError, type AuthRepository, type PlannerRepository } from '../repository'
+import type { FixedEvent, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
+import * as seed from './fixtures'
+import { examples } from './proposals'
+import { buildReport } from './report'
+
+/** 새로고침하면 처음 상태로 돌아가는 메모리 저장소. */
+const db = structuredClone({
+  projects: [seed.project, seed.pastProject],
+  currentProjectId: seed.project.id,
+  subjects: seed.subjects,
+  tasks: seed.tasks,
+  materials: seed.materials,
+  fixedEvents: seed.fixedEvents,
+  settings: seed.settings,
+})
+const proposals = new Map<string, PlanProposal>()
+const history: PlanHistoryItem[] = []
+const files = new Map<string, File>()
+let sequence = 0
+const newId = (prefix: string) => `${prefix}-${++sequence}`
+
+const reply = <T,>(value: T) =>
+  new Promise<T>((resolve) => { const copy = structuredClone(value); setTimeout(() => resolve(copy), 60) })
+
+function patchIn<T extends { id: string }>(list: T[], id: string, patch: Partial<T>) {
+  const found = list.find((x) => x.id === id)
+  if (!found) return Promise.reject(new Error(`찾을 수 없음: ${id}`))
+  return reply(Object.assign(found, patch))
+}
+function add<T>(list: T[], item: T) {
+  list.push(item)
+  return reply(item)
+}
+
+const subjectsOf = (projectId: string) => db.subjects.filter((s) => s.projectId === projectId)
+const tasksOf = (projectId: string) => {
+  const ids = new Set(subjectsOf(projectId).map((s) => s.id))
+  return db.tasks.filter((t) => ids.has(t.subjectId))
+}
+const isRest = (date: string) => db.settings.restWeekdays.includes(weekdayOf(date)) || db.settings.restDates.includes(date)
+const project = (id: string) => db.projects.find((p) => p.id === id)!
+
+function removeMaterials(match: (m: Material) => boolean) {
+  const ids = new Set(db.materials.filter(match).map((m) => m.id))
+  db.materials = db.materials.filter((m) => !ids.has(m.id))
+  for (const t of db.tasks) if (t.materialId && ids.has(t.materialId)) t.materialId = undefined
+  ids.forEach((id) => files.delete(id))
+}
+function removeSubjects(ids: string[]) {
+  db.tasks = db.tasks.filter((t) => !ids.includes(t.subjectId))
+  removeMaterials((m) => ids.includes(m.subjectId))
+  db.subjects = db.subjects.filter((s) => !ids.includes(s.id))
+}
+
+export const mockRepository: PlannerRepository = {
+  getToday: () => reply(seed.TODAY),
+
+  listProjects: () => reply(db.projects),
+  getCurrentProject: () => reply(project(db.currentProjectId)),
+  setCurrentProject: (id) => { db.currentProjectId = id; return reply(project(id)) },
+  createProject: (input) => add(db.projects, { ...input, id: newId('project'), status: 'active' }),
+  updateProject: (id, patch) => patchIn<Project>(db.projects, id, patch),
+  deleteProject: (id) => {
+    const rest = db.projects.filter((p) => p.id !== id)
+    const next = rest.find((p) => p.status === 'active') ?? rest[0]
+    if (!next) return Promise.reject(new Error('마지막 프로젝트는 지울 수 없음'))
+    removeSubjects(subjectsOf(id).map((s) => s.id))
+    db.projects = rest
+    if (db.currentProjectId === id) db.currentProjectId = next.id
+    return reply(undefined)
+  },
+
+  listSubjects: (projectId) => reply(subjectsOf(projectId)),
+  createSubject: (projectId, input) => add(db.subjects, { ...input, id: newId('subject'), projectId, progress: 0 }),
+  updateSubject: (id, patch) => patchIn<Subject>(db.subjects, id, patch),
+  deleteSubject: (id) => { removeSubjects([id]); return reply(undefined) },
+
+  listTasks: (projectId, from, to) =>
+    reply(tasksOf(projectId).filter((t) => t.date >= from && t.date <= to).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))),
+  createTask: (input) => add(db.tasks, { ...input, id: newId('task'), studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 }),
+  updateTask: (id, patch) => patchIn<StudyTask>(db.tasks, id, patch),
+  deleteTask: (id) => { db.tasks = db.tasks.filter((t) => t.id !== id); return reply(undefined) },
+  addStudyTime: (id, seconds) =>
+    patchIn(db.tasks, id, { studiedSeconds: (db.tasks.find((t) => t.id === id)?.studiedSeconds ?? 0) + seconds }),
+  listFixedEvents: (from, to) => reply(db.fixedEvents.filter((e) => e.date >= from && e.date <= to)),
+  createFixedEvent: (input, repeatUntil) => {
+    const repeatId = repeatUntil && newId('repeat')
+    let date = input.date
+    do {
+      db.fixedEvents.push({ ...input, date, id: newId('fixed'), repeatId })
+      date = addDays(date, 7)
+    } while (repeatUntil && date <= repeatUntil)
+    return reply(undefined)
+  },
+  updateFixedEvent: (id, patch) => patchIn<FixedEvent>(db.fixedEvents, id, patch),
+  deleteFixedEvent: (id, scope) => {
+    const target = db.fixedEvents.find((e) => e.id === id)
+    db.fixedEvents = db.fixedEvents.filter((e) =>
+      e.id !== id && !(scope === 'following' && target?.repeatId && e.repeatId === target.repeatId && e.date >= target.date))
+    return reply(undefined)
+  },
+
+  listMaterials: (projectId) => {
+    const ids = new Set(subjectsOf(projectId).map((s) => s.id))
+    return reply(db.materials.filter((m) => ids.has(m.subjectId)))
+  },
+  createMaterial: (input) => add(db.materials, { ...input, id: newId('material') }),
+  updateMaterial: (id, patch) => {
+    if (patch.content !== undefined && patch.content?.type !== 'file') files.delete(id)
+    return patchIn<Material>(db.materials, id, patch)
+  },
+  deleteMaterial: (id) => { removeMaterials((m) => m.id === id); return reply(undefined) },
+  setMaterialFile: (id, file) => {
+    files.set(id, file)
+    return patchIn<Material>(db.materials, id, { content: { type: 'file', name: file.name, mimeType: file.type } })
+  },
+  getMaterialFile: (id) => {
+    const file = files.get(id)
+    return file ? Promise.resolve(file) : Promise.reject(new Error(`파일이 없음: ${id}`))
+  },
+
+  getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest)),
+
+  getSettings: () => reply(db.settings),
+  updateSettings: (patch) => reply(Object.assign(db.settings, patch)),
+
+  getAiConnection: () => reply({ provider: 'chatgpt', status: 'unavailable' }),
+  listExampleRequests: () => reply(examples.map((e) => e.request)),
+  requestProposal: (projectId, request) => {
+    const example = examples.find((e) => e.request === request)
+    if (!example) return Promise.reject(new NotConnectedError('AI가 연결되지 않아 자유로운 요청은 처리할 수 없음'))
+    const built = example.build({ today: seed.TODAY, tasks: tasksOf(projectId), subjects: subjectsOf(projectId), isRest })
+    const proposal: PlanProposal = { id: newId('proposal'), request, source: 'example', ...built }
+    proposals.set(proposal.id, proposal)
+    return reply(proposal)
+  },
+  resolveProposal: (id, approved) => {
+    const proposal = proposals.get(id)
+    if (!proposal) return Promise.reject(new Error(`수정안을 찾을 수 없음: ${id}`))
+    proposals.delete(id)
+    if (approved) {
+      for (const c of proposal.changes) {
+        const existing = db.tasks.find((t) => t.id === c.taskId)
+        if (existing) Object.assign(existing, c.after)
+        else db.tasks.push({ id: newId('task'), subjectId: c.subjectId, title: c.title, scope: c.scope, ...c.after, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 })
+      }
+    }
+    const item: PlanHistoryItem = {
+      id, date: seed.TODAY, request: proposal.request, changeCount: proposal.changes.length,
+      result: approved ? 'approved' : 'rejected', source: proposal.source,
+    }
+    history.unshift(item)
+    return reply(item)
+  },
+  listPlanHistory: () => reply(history),
+}
+
+const noServer = () => Promise.reject(new NotConnectedError('로그인 서버가 없음'))
+export const mockAuthRepository: AuthRepository = {
+  getAccount: () => reply(null),
+  signInWithGoogle: noServer,
+  signInWithEmail: noServer,
+  signUp: noServer,
+  signOut: noServer,
+}

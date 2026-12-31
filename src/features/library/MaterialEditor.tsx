@@ -1,0 +1,119 @@
+import { Plus, X } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Button } from '@/components/Button'
+import { DeleteButton } from '@/components/DeleteButton'
+import { Field, TextInput } from '@/components/Field'
+import { FilterTabs } from '@/components/FilterTabs'
+import { Select } from '@/components/Select'
+import { Sheet } from '@/components/Sheet'
+import { SubjectShape } from '@/components/SubjectShape'
+import { isMock } from '@/data'
+import { useDeleteMaterial, useSaveMaterial, useSubjects } from '@/data/hooks'
+import type { Material, MaterialContent, MaterialKind, MaterialSection } from '@/data/types'
+import { notify } from '@/lib/notify'
+
+const kinds: Record<MaterialKind, { label: string; unit: string }> = {
+  textbook: { label: '교재', unit: '쪽' },
+  workbook: { label: '문제집', unit: '쪽' },
+  youtube: { label: '유튜브 재생목록', unit: '강' },
+  course: { label: '인터넷 강의', unit: '강' },
+  coding: { label: '코딩테스트 문제', unit: '문제' },
+  custom: { label: '직접 만든 자료', unit: '개' },
+}
+type ContentType = MaterialContent['type'] | 'none'
+const contentOptions: { value: ContentType; label: string }[] = [
+  { value: 'none', label: '없음' }, { value: 'file', label: '파일' }, { value: 'link', label: '링크' },
+]
+const readable = (file: File) => file.type === 'application/pdf' || file.type.startsWith('image/')
+const emptyRow = (rows: MaterialSection[]): MaterialSection =>
+  ({ id: String(Math.max(-1, ...rows.map((r) => Number(r.id) || 0)) + 1), title: '', range: '', done: false })
+
+/** 자료 추가와 수정에 함께 쓴다. */
+export function MaterialEditor({ material, onClose, onSaved }: { material?: Material; onClose: () => void; onSaved: (m: Material) => void }) {
+  const { subjects } = useSubjects()
+  const save = useSaveMaterial()
+  const remove = useDeleteMaterial()
+  const [kind, setKind] = useState<MaterialKind>(material?.kind ?? 'textbook')
+  const [unit, setUnit] = useState(material?.unit ?? kinds.textbook.unit)
+  const [rows, setRows] = useState<MaterialSection[]>(() => (material?.sections.length ? material.sections : [emptyRow([])]))
+  const old = material?.content ?? null
+  const [contentType, setContentType] = useState<ContentType>(old?.type ?? 'none')
+  const [file, setFile] = useState<File>()
+  const edit = (id: string, patch: Partial<MaterialSection>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    const total = Number(f.get('total'))
+    const content: MaterialContent | null =
+      contentType === 'link' ? { type: 'link', url: String(f.get('url')).trim() } : contentType === 'file' && old?.type === 'file' ? old : null
+    save.mutate({
+      id: material?.id,
+      file: contentType === 'file' ? file : undefined,
+      input: {
+        kind, unit: unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
+        source: material && material.kind === kind ? material.source : kinds[kind].label,
+        completed: Math.min(material?.completed ?? 0, total),
+        sections: rows.filter((r) => r.title.trim()).map((r) => ({ ...r, title: r.title.trim(), range: r.range.trim() })),
+      },
+    }, { onSuccess: (m) => { notify(material ? '자료를 저장했어요' : '책장에 자료를 추가했어요'); onSaved(m); onClose() } })
+  }
+
+  return (
+    <Sheet title={material ? '자료 수정' : '자료 추가'} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-5">
+        <Field label="종류"><Select value={kind} onChange={(k) => { setKind(k); setUnit(kinds[k].unit) }} options={(Object.keys(kinds) as MaterialKind[]).map((k) => ({ value: k, label: kinds[k].label }))} /></Field>
+        <Field label="이름"><TextInput name="title" required maxLength={20} defaultValue={material?.title} /></Field>
+        <Field label="과목"><Select name="subjectId" defaultValue={material?.subjectId} options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} /></Field>
+        <fieldset>
+          <legend className="font-medium">열어 볼 내용</legend>
+          <FilterTabs label="내용 종류" options={contentOptions} value={contentType} onChange={setContentType} />
+          {contentType === 'file' && (
+            <div className="mt-2">
+              {old?.type === 'file' && !file && <p className="mb-2 break-all">지금 파일: {old.name}</p>}
+              <TextInput
+                type="file" aria-label="PDF나 이미지 파일" accept="application/pdf,image/*" required={old?.type !== 'file'}
+                className="py-1.5 !pl-1.5 file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-4 file:font-medium file:text-paper"
+                onChange={(e) => {
+                  const picked = e.target.files?.[0]
+                  if (picked && !readable(picked)) { e.target.value = ''; setFile(undefined); notify('PDF나 이미지 파일만 넣을 수 있어요.') } else setFile(picked)
+                }}
+              />
+              <p className="mt-1.5 text-caption text-muted">PDF나 이미지를 넣을 수 있어요.{isMock && ' 지금은 예시 버전이라 새로고침하면 파일이 사라져요. 파일은 이 기기 밖으로 나가지 않아요.'}</p>
+            </div>
+          )}
+          {contentType === 'link' && (
+            <div className="mt-2">
+              <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" defaultValue={old?.type === 'link' ? old.url : ''} />
+              <p className="mt-1.5 text-caption text-muted">유튜브 영상과 재생목록은 앱 안에서, 다른 사이트는 새 창에서 열려요.</p>
+            </div>
+          )}
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="전체 분량"><TextInput type="number" name="total" required min={1} inputMode="numeric" defaultValue={material?.total} /></Field>
+          <Field label="단위"><TextInput required maxLength={4} value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
+        </div>
+        <fieldset>
+          <legend className="mb-1.5 font-medium">목차</legend>
+          <div className="space-y-2">
+            {rows.map((r, i) => (
+              <div key={r.id} className="flex gap-2">
+                <TextInput aria-label={`${i + 1}번째 제목`} placeholder="제목" value={r.title} onChange={(e) => edit(r.id, { title: e.target.value })} />
+                <TextInput aria-label={`${i + 1}번째 범위`} placeholder="범위" value={r.range} onChange={(e) => edit(r.id, { range: e.target.value })} className="!w-28 shrink-0" />
+                <Button variant="quiet" size="icon" aria-label={`${i + 1}번째 목차 삭제`} onClick={() => setRows(rows.filter((x) => x !== r))}><X size={18} /></Button>
+              </div>
+            ))}
+          </div>
+          <Button variant="quiet" className="mt-1 -ml-4" onClick={() => setRows([...rows, emptyRow(rows)])}><Plus size={18} />목차 추가</Button>
+        </fieldset>
+        <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>{material ? '저장하기' : '추가하기'}</Button>
+        {material && (
+          <DeleteButton
+            label="자료 삭제" warning={`${material.title}의 ${old?.type === 'file' ? '진도와 목차, 넣은 파일이' : '진도와 목차가'} 모두 사라져요. 캘린더의 일정은 남아요.`} pending={remove.isPending}
+            onDelete={() => remove.mutate(material.id, { onSuccess: () => { notify('자료를 삭제했어요'); onClose() } })}
+          />
+        )}
+      </form>
+    </Sheet>
+  )
+}
