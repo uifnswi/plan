@@ -9,6 +9,8 @@ export interface Project {
   startDate: string
   endDate: string
   status: 'active' | 'completed'
+  availableMinutes?: number[] | null
+  autoReplan?: boolean
 }
 
 export interface Subject {
@@ -44,6 +46,7 @@ export interface StudyTask {
   doneOn: string | null
   /** 끝내면서 직접 적은 시간. doneOn의 공부로 센다. */
   loggedSeconds: number
+  locked?: boolean
 }
 
 export type MaterialKind = 'textbook' | 'workbook' | 'youtube' | 'course' | 'coding' | 'custom'
@@ -94,7 +97,7 @@ export interface FixedEvent {
 export type NewTask = Omit<StudyTask, 'id' | 'studiedSeconds' | 'done' | 'doneOn' | 'loggedSeconds'>
 export type TaskPatch = Partial<NewTask & Pick<StudyTask, 'done' | 'doneOn' | 'loggedSeconds'>>
 export type NewFixedEvent = Omit<FixedEvent, 'id' | 'repeatId'>
-export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate'>
+export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate' | 'availableMinutes' | 'autoReplan'>
 export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress'>
 export type NewMaterial = Omit<Material, 'id'>
 
@@ -150,4 +153,5 @@ export interface PlanHistoryItem {
   changeCount: number
   result: 'approved' | 'rejected'
   source: PlanProposal['source']
+  canRestore?: boolean
 }

@@ -1,13 +1,16 @@
 import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { TextArea } from '@/components/Field'
 import { useActiveProject, useAiConnection, useExampleRequests, useFixedEvents, useMaterials, usePlanHistory, useProjectTasks, useRequestProposal, useSettings, useSubjects } from '@/data/hooks'
 import type { PlanProposal } from '@/data/types'
+import { restoreReplan } from '@/data/supabaseRepository'
 import { ProposalReview } from '@/features/manager/ProposalReview'
 import { PlanImport } from '@/features/manager/PlanImport'
 import { shortDate, weekdayName } from '@/lib/date'
+import { notify } from '@/lib/notify'
 
 const fullPlanRequest = '지금 목표와 자료로 전체 학습 계획을 새로 만들어 줘'
 const supportsImport = import.meta.env.VITE_DATA_SOURCE === 'supabase'
@@ -27,6 +30,15 @@ export function ManagerPage() {
   const examples = useExampleRequests()
   const history = usePlanHistory()
   const ask = useRequestProposal()
+  const client = useQueryClient()
+  const restore = useMutation({
+    mutationFn: restoreReplan,
+    onSuccess: async () => {
+      await Promise.all(['tasks', 'report', 'plan-history'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      notify('이전 날짜로 복구하고 일정을 잠갔어요.')
+    },
+    onError: () => notify('재조정 후 일정이 변경되어 복구하지 못했어요.'),
+  })
   const [text, setText] = useState('')
   const [proposal, setProposal] = useState<PlanProposal | null>(null)
   const submit = (request: string) => ask.mutate(request, { onSuccess: setProposal })
@@ -86,6 +98,7 @@ export function ManagerPage() {
                 <li key={h.id} className="border-b border-line py-4">
                   <p className="font-medium">“{h.request}”</p>
                   <p className="text-caption text-muted">{shortDate(h.date)}, {h.result === 'approved' ? `일정 ${h.changeCount}개 변경` : '취소함'}{h.source === 'example' && ', 예시'}</p>
+                  {h.canRestore && <Button variant="outline" className="mt-2" disabled={restore.isPending} onClick={() => restore.mutate(h.id)}>이전 날짜로 복구하고 잠그기</Button>}
                 </li>
               ))}
             </ul>

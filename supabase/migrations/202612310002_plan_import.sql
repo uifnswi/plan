@@ -71,7 +71,8 @@ begin
     select 1 from (
       select date, "plannedMinutes" from incoming union all
       select date, "plannedMinutes" from existing
-    ) day_tasks group by date having sum("plannedMinutes") > daily_minutes
+    ) day_tasks group by date having sum("plannedMinutes") >
+      least(daily_minutes, project."availableMinutes"[extract(dow from date)::int + 1])
   ) into invalid;
 
   if invalid then raise exception 'Plan conflicts with dates, availability, or existing entries'; end if;

@@ -7,6 +7,7 @@ import { Switch } from '@/components/Switch'
 import { authRepository, isMock } from '@/data'
 import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
 import { useTimer } from '@/features/timer/TimerProvider'
+import { AvailabilityForm } from '@/features/manager/AvailabilityForm'
 import type { Settings } from '@/data/types'
 import { dateParts, shortDate, weekdayName } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -46,6 +47,11 @@ export function SettingsPage() {
     <div className="pt-2 md:pt-6">
       <h1 className="mb-10 text-title font-semibold">설정</h1>
 
+      {import.meta.env.VITE_DATA_SOURCE === 'supabase' && (
+        <Section id="availability" title="요일별 공부 가능 시간" detail={`${project.name}의 계획 가져오기와 자동 재조정에 적용돼요.`}>
+          <AvailabilityForm key={project.id} project={project} />
+        </Section>
+      )}
       <Section id="weekly" title="매주 쉬는 요일" detail="고른 요일은 캘린더에 쉬는 날로 표시돼요.">
         <div role="group" aria-label="매주 쉬는 요일" className="grid max-w-md grid-cols-7 gap-1.5">
           {weekOrder.map((day) => {

@@ -4,6 +4,7 @@ import { useAddStudyTime, useSetTaskDone, useTodayTasks } from '@/data/hooks'
 import { controlTimer, getRunningTimer } from '@/data/supabaseRepository'
 import type { StudyTask } from '@/data/types'
 import { notify } from '@/lib/notify'
+import { ReplanOnVisit } from '@/features/manager/ReplanOnVisit'
 
 interface Timer {
   /** 지금 공부할 일정. 오늘 일정이 없으면 null */
@@ -66,7 +67,12 @@ function ServerTimerProvider({ children }: { children: ReactNode }) {
     else saveDone({ id, done })
   }
 
-  return <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), select, start, pause, setDone }}>{children}</TimerContext>
+  return (
+    <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), select, start, pause, setDone }}>
+      <ReplanOnVisit />
+      {children}
+    </TimerContext>
+  )
 }
 
 function LocalTimerProvider({ children }: { children: ReactNode }) {

@@ -123,7 +123,7 @@ export const useCreateTask = () => useSave((v: NewTask) => repository.createTask
 
 export const useCreateProject = () => useSave((v: NewProject) => repository.createProject(v), ['projects'])
 export const useUpdateProject = () =>
-  useSave((v: { id: string; patch: Partial<NewProject & Pick<Project, 'status'>> }) => repository.updateProject(v.id, v.patch), ['projects', 'project', 'report'])
+  useSave((v: { id: string; patch: Partial<NewProject & Pick<Project, 'status'>> }) => repository.updateProject(v.id, v.patch), ['projects', 'project', 'report', 'replan'])
 export const useDeleteProject = () => useSave((id: string) => repository.deleteProject(id), ['projects', 'project'], '삭제하지 못했어요. 다시 시도해 주세요.')
 export const useSwitchProject = () => useSave((id: string) => repository.setCurrentProject(id), ['project'])
 

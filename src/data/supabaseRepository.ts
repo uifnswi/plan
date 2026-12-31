@@ -17,11 +17,11 @@ function result<T extends { data: unknown; error: { message: string } | null }>(
   return data
 }
 
-const select = 'id,name,startDate,endDate,status'
+const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
 const settingsFields = 'notifications,restWeekdays,restDates'
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const taskFields = 'id,subjectId,materialId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds'
+const taskFields = 'id,subjectId,materialId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape'
@@ -174,15 +174,16 @@ export const supabaseRepository: PlannerRepository = {
   getAiConnection: async () => ({ provider: 'chatgpt', status: 'unavailable' }),
   listExampleRequests: async () => [],
   async listPlanHistory() {
-    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids')
+    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids,kind,restored_at')
       .order('created_at', { ascending: false }).order('id').range(from, to))
     return rows.map((row) => ({
       id: row.id,
       date: new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(row.created_at)),
-      request: 'JSON 계획 가져오기',
+      request: row.restored_at ? '미완료 일정 재조정 복구됨' : row.kind === 'replan' ? '미완료 일정 재조정' : 'JSON 계획 가져오기',
       changeCount: row.task_ids.length,
       result: 'approved',
       source: 'import',
+      canRestore: row.kind === 'replan' && !row.restored_at,
     }))
   },
   requestProposal: async () => { throw new Error('공식 ChatGPT 연결이 필요해요.') },
@@ -222,4 +223,12 @@ export async function getRunningTimer() {
 
 export async function controlTimer(action: 'start' | 'pause', taskId: string) {
   result(await db().rpc('control_study_timer', { action, task: taskId }))
+}
+
+export async function replanMissedTasks(projectId: string, date: string): Promise<{ moved: number; unplaced: number }> {
+  return result(await db().rpc('replan_missed_tasks', { project_id: projectId, today: date }))
+}
+
+export async function restoreReplan(id: string) {
+  result(await db().rpc('restore_replan', { revision_id: id }))
 }

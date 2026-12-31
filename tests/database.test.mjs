@@ -30,6 +30,7 @@ test('migrations enforce account isolation and validate plan imports atomically'
   await db.exec(await migration('202612310001_core.sql'))
   await db.exec(await migration('202612310002_plan_import.sql'))
   await db.exec(await migration('202612310003_timer.sql'))
+  await db.exec(await migration('202612310004_replan.sql'))
   await db.query('insert into auth.users values ($1), ($2)', [alice, bob])
   await db.exec('set role authenticated')
   const login = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id])
@@ -84,4 +85,25 @@ test('migrations enforce account isolation and validate plan imports atomically'
   await login(alice)
   await db.query("select control_study_timer('pause', $1)", [task.id])
   assert.equal((await db.query('select id from study_sessions where ended_at is null')).rows.length, 0)
+
+  const today = new Date().toISOString().slice(0, 10)
+  await db.query(`update projects set "startDate" = $2::date - 10, "endDate" = $2::date + 2,
+    "availableMinutes" = array[45,45,45,45,45,45,45], "autoReplan" = true where id = $1`, [project.id, today])
+  await db.query(`
+    insert into study_tasks ("subjectId", date, "startTime", title, scope, "plannedMinutes", locked)
+    values ($1, $2::date - 1, '09:30', 'Missed', '', 45, false),
+           ($1, $2::date - 1, '09:30', 'Locked', '', 45, true),
+           ($1, $2::date - 2, '09:30', 'Missed earlier', '', 45, false)
+  `, [subject.id, today])
+  await db.query(`insert into personal_events (title,date,"startTime","endTime")
+    values ('Appointment',$1,'09:00','10:00')`, [today])
+  const replan = async () => (await db.query('select replan_missed_tasks($1,$2) as result', [project.id,today])).rows[0].result
+  assert.deepEqual(await replan(), { moved: 2, unplaced: 0 })
+  assert.deepEqual(await replan(), { moved: 0, unplaced: 0 })
+  const { rows: [moved] } = await db.query(`select date::text, "startTime" from study_tasks where title = 'Missed earlier'`)
+  assert.equal(moved.date, today)
+  assert.equal(moved.startTime, '10:00')
+  const { rows: [revision] } = await db.query("select id from plan_revisions where kind = 'replan'")
+  await db.query('select restore_replan($1)', [revision.id])
+  assert.deepEqual(await replan(), { moved: 0, unplaced: 0 })
 })

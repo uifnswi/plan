@@ -33,7 +33,7 @@ export function PlanImport({ project, subjects, materials, settings, existing, e
 
   async function copy() {
     const context = {
-      project: { startDate: project.startDate, endDate: project.endDate },
+      project: { startDate: project.startDate, endDate: project.endDate, availableMinutes: project.availableMinutes },
       subjects: subjects.map(({ id, name, goal, currentLevel, examDate, priority, minimumFrequency, note }) =>
         ({ id, name, goal, currentLevel, examDate, priority, minimumFrequency, note })),
       materials: materials.map(({ id, subjectId, title, unit, total, completed, sections }) =>
@@ -48,7 +48,7 @@ export function PlanImport({ project, subjects, materials, settings, existing, e
     const instructions = [
       '아래 데이터를 바탕으로 프로젝트 종료일까지 비어 있는 시간에 넣을 학습 계획을 작성해 주세요.',
       '입력에 있는 과목과 자료 ID만 사용하고, 확인되지 않은 목차나 분량은 만들지 마세요.',
-      '기존 일정과 개인 일정, 휴식일, 시험일, 하루 학습 시간 한도를 지켜 주세요. 목차 순서와 완료된 분량을 고려하세요.',
+      '기존 일정과 개인 일정, 휴식일, 시험일, 하루 학습 시간 한도를 지켜 주세요. availableMinutes가 있으면 일요일부터 토요일까지의 요일별 한도입니다. 목차 순서와 완료된 분량을 고려하세요.',
       'JSON 배열만 반환하세요. 항목 필드는 subjectId, materialId(선택), date(YYYY-MM-DD), startTime(HH:mm), title, scope, plannedMinutes(정수)입니다.',
       JSON.stringify(context, null, 2),
     ].join('\n')

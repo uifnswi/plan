@@ -34,6 +34,7 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
     const input = {
       subjectId: text('subjectId'), title: text('title'), scope: text('scope'), date: text('date'),
       startTime: text('startTime'), plannedMinutes: Number(f.get('plannedMinutes')), materialId: text('materialId') || undefined,
+      ...(import.meta.env.VITE_DATA_SOURCE === 'supabase' ? { locked: f.has('locked') } : {}),
     }
     if (task) update.mutate({ id: task.id, patch: input })
     else create.mutate(input, { onSuccess: () => notify('일정을 추가했어요') })
@@ -74,6 +75,9 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
           <Field label="시작"><TimePicker name="startTime" required defaultValue={start?.startTime} /></Field>
           <Field label="공부할 시간(분)"><TextInput type="number" name="plannedMinutes" required min={5} max={600} step={5} inputMode="numeric" defaultValue={start?.plannedMinutes} /></Field>
         </div>
+        {import.meta.env.VITE_DATA_SOURCE === 'supabase' && <label className="flex items-center gap-2">
+          <input type="checkbox" name="locked" defaultChecked={task?.locked} />자동 재조정에서 이 일정 잠그기
+        </label>}
         <div className="flex gap-2 pt-3">
           <Button type="submit" size="lg" className="flex-1">{task ? '저장하기' : '추가하기'}</Button>
           {task && <Button variant="outline" size="lg" onClick={() => toggleDone(task)}>{task.done ? '완료 취소' : '완료'}</Button>}
