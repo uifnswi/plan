@@ -158,12 +158,15 @@ export const supabaseRepository: PlannerRepository = {
     return result(await db().storage.from('study-materials').download(`${await owner()}/${id}`))!
   },
   async getReport(projectId, range) {
-    const [tasks, subjects, settings] = await Promise.all([
+    const [tasks, subjects, settings, sessions] = await Promise.all([
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
-      supabaseRepository.listSubjects(projectId),
+      page((from, to) => db().from('subjects').select('id').eq('projectId', projectId).order('id').range(from, to)),
       supabaseRepository.getSettings(),
+      page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,study_tasks!inner(subjects!inner(projectId))')
+        .eq('study_tasks.subjects.projectId', projectId).not('ended_at', 'is', null).order('id').range(from, to)),
     ])
-    return buildReport(range, today(), tasks, subjects, (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)))
+    return buildReport(range, today(), tasks, subjects,
+      (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions)
   },
   async getSettings() {
     return result(await db().from('planner_settings').select(settingsFields).maybeSingle()) ?? defaults
