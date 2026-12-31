@@ -5,7 +5,7 @@ import { clearPendingUploads, discardFiles, getStorageUsage, openFile, replaceFi
 import { clearOffline, offlineEnabled } from './offline'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
-import type { BaekjoonProblem, FixedEvent, Material, MaterialSection, NewTask, Settings, StudyTask, Subject } from './types'
+import type { BaekjoonProblem, FixedEvent, Material, NewTask, Settings, StudyTask, Subject } from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
@@ -264,17 +264,6 @@ export async function replanMissedTasks(projectId: string, date: string): Promis
 
 export async function restoreReplan(id: string) {
   result(await db().rpc('restore_replan', { revision_id: id }))
-}
-
-export async function lookupResourceMetadata(url: string) {
-  type Metadata = { title: string; source: string; sections?: Omit<MaterialSection, 'id' | 'done'>[]; total?: number; partial?: boolean }
-  const response = await db().functions.invoke<Metadata>('resource-metadata', { body: { url } })
-  if (response.error && 'context' in response.error && response.error.context instanceof Response) {
-    if (response.error.context.status === 429) throw new Error('자료 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.')
-    if (response.error.context.status === 501) throw new Error('재생목록 조회에는 운영자의 YouTube Data API 설정이 필요해요.')
-  }
-  if (response.error || !response.data) throw new Error('공개 자료 정보를 확인하지 못했어요. 링크나 ISBN을 확인하거나 직접 입력해 주세요.')
-  return response.data
 }
 
 export const listBaekjoonProblems = (projectId: string) => page<BaekjoonProblem>((from, to) =>
