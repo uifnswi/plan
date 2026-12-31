@@ -116,7 +116,8 @@ export const mockRepository: PlannerRepository = {
     files.set(id, file)
     return patchIn<Material>(db.materials, id, { content: { type: 'file', name: file.name, mimeType: file.type } })
   },
-  getMaterialFile: (id) => {
+  getStorageUsage: async () => null,
+  getMaterialFile: ({ id }) => {
     const file = files.get(id)
     return file ? Promise.resolve(file) : Promise.reject(new Error(`파일이 없음: ${id}`))
   },

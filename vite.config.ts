@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
+
+const { version: pdfVersion } = JSON.parse(readFileSync(new URL('./node_modules/pdfjs-dist/package.json', import.meta.url), 'utf8')) as { version: string }
 
 export default defineConfig({
   plugins: [
@@ -12,7 +15,7 @@ export default defineConfig({
     // 한글 PDF의 글꼴 정보와 스캔한 책의 이미지 해독기. pdf.js가 필요할 때 받는다.
     viteStaticCopy({
       targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs'].map((dir) => ({
-        src: `node_modules/pdfjs-dist/${dir}/*`, dest: `pdfjs/${dir}`, rename: { stripBase: true as const },
+        src: `node_modules/pdfjs-dist/${dir}/*`, dest: `pdfjs/${pdfVersion}/${dir}`, rename: { stripBase: true as const },
       })),
     }),
     VitePWA({
@@ -36,10 +39,15 @@ export default defineConfig({
       workbox: {
         importScripts: ['/study-push.js'],
         // 글꼴은 100개 가까이로 나뉘어 있어 쓰인 것만 저장한다.
-        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        // mjs는 PDF Worker다. 화면과 같은 버전을 함께 보관한다.
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
         globIgnores: ['pdfjs/**'],
         navigateFallbackDenylist: [/^\/api/],
-        runtimeCaching: [{ urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts' } }],
+        runtimeCaching: [
+          { urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts' } },
+          // 기기에 저장한 PDF를 오프라인에서도 그릴 수 있게 한다.
+          { urlPattern: /\/pdfjs\//, handler: 'StaleWhileRevalidate', options: { cacheName: 'pdf-assets' } },
+        ],
       },
     }),
   ],

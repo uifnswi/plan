@@ -1,18 +1,21 @@
 import { Plus, X } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/Button'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field, TextInput } from '@/components/Field'
 import { FilterTabs } from '@/components/FilterTabs'
+import { Progress } from '@/components/Progress'
 import { Select } from '@/components/Select'
 import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { isMock } from '@/data'
-import { useDeleteMaterial, useSaveMaterial, useSubjects } from '@/data/hooks'
+import { FileError, serverRefusal } from '@/data/fileRules'
+import { FileNotSaved, useDeleteMaterial, useSaveMaterial, useStorageUsage, useSubjects } from '@/data/hooks'
 import { lookupResourceMetadata } from '@/data/supabaseRepository'
 import type { Material, MaterialContent, MaterialKind, MaterialSection } from '@/data/types'
 import { notify } from '@/lib/notify'
+import { FilePicker } from './FilePicker'
 
 const kinds: Record<MaterialKind, { label: string; unit: string }> = {
   textbook: { label: '교재', unit: '쪽' },
@@ -26,7 +29,6 @@ type ContentType = MaterialContent['type'] | 'none'
 const contentOptions: { value: ContentType; label: string }[] = [
   { value: 'none', label: '없음' }, { value: 'file', label: '파일' }, { value: 'link', label: '링크' },
 ]
-const readable = (file: File) => file.type === 'application/pdf' || file.type.startsWith('image/')
 const emptyRow = (): MaterialSection => ({ id: crypto.randomUUID(), title: '', range: '', done: false })
 
 /** 자료 추가와 수정에 함께 쓴다. */
@@ -40,6 +42,12 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const old = material?.content ?? null
   const [contentType, setContentType] = useState<ContentType>(old?.type ?? 'none')
   const [file, setFile] = useState<File>()
+  const [deviceOnly, setDeviceOnly] = useState(false)
+  const [progress, setProgress] = useState<number>()
+  // 파일만 실패한 새 자료를 다시 저장할 때 자료가 두 개 생기지 않게 한다.
+  const [savedId, setSavedId] = useState(material?.id)
+  const uploading = useRef<AbortController>(undefined)
+  useEffect(() => () => uploading.current?.abort(), [])
   const [title, setTitle] = useState(material?.title ?? '')
   const [url, setUrl] = useState(old?.type === 'link' ? old.url : '')
   const [isbn, setIsbn] = useState('')
@@ -50,6 +58,8 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const lookupInput = bookLookup ? isbn : url
   const metadata = lookup.variables === lookupInput ? lookup.data : undefined
   const isReal = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+  const { data: usage } = useStorageUsage()
+  const refused = Boolean(isReal && contentType === 'file' && file && !deviceOnly && serverRefusal(file.size, usage))
   function applyMetadata() {
     if (!metadata) return
     setTitle(metadata.title)
@@ -69,17 +79,29 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
     const total = Number(f.get('total'))
     const content: MaterialContent | null =
       contentType === 'link' ? { type: 'link', url: String(f.get('url')).trim() } : contentType === 'file' && old?.type === 'file' ? old : null
+    const controller = new AbortController()
+    uploading.current = controller
+    setProgress(undefined)
     save.mutate({
-      id: material?.id,
+      id: savedId,
       file: contentType === 'file' ? file : undefined,
+      keepContent: contentType === 'file' && old?.type === 'file',
+      upload: { deviceOnly: deviceOnly && isReal, signal: controller.signal, onProgress: setProgress },
       input: {
         kind, unit: unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
         source: source || kinds[kind].label,
         completed: Math.min(material?.completed ?? 0, total),
         sections: rows.filter((r) => r.title.trim()).map((r) => ({ ...r, title: r.title.trim(), range: r.range.trim() })),
       },
-    }, { onSuccess: (m) => { notify(material ? '자료를 저장했어요' : '책장에 자료를 추가했어요'); onSaved(m); onClose() } })
+    }, {
+      onSuccess: (m) => { notify(material ? '자료를 저장했어요' : '책장에 자료를 추가했어요'); onSaved(m); onClose() },
+      onError: (error) => { if (error instanceof FileNotSaved) setSavedId(error.material.id) },
+    })
   }
+  const failure = save.error instanceof FileNotSaved ? `자료는 책장에 추가했지만 파일은 넣지 못했어요. ${save.error.message}`
+    : save.error instanceof FileError ? `${save.error.message} 자료는 바꾸지 않았어요.`
+      : save.isError ? '자료를 저장하지 못했어요. 다시 시도해 주세요.' : null
+  const busy = save.isPending && contentType === 'file' && file
 
   return (
     <Sheet title={material ? '자료 수정' : '자료 추가'} onClose={onClose}>
@@ -90,20 +112,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
         <fieldset>
           <legend className="font-medium">열어 볼 내용</legend>
           <FilterTabs label="내용 종류" options={contentOptions} value={contentType} onChange={setContentType} />
-          {contentType === 'file' && (
-            <div className="mt-2">
-              {old?.type === 'file' && !file && <p className="mb-2 break-all">지금 파일: {old.name}</p>}
-              <TextInput
-                type="file" aria-label="PDF나 이미지 파일" accept="application/pdf,image/*" required={old?.type !== 'file'}
-                className="py-1.5 !pl-1.5 file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink file:px-4 file:font-medium file:text-paper"
-                onChange={(e) => {
-                  const picked = e.target.files?.[0]
-                  if (picked && !readable(picked)) { e.target.value = ''; setFile(undefined); notify('PDF나 이미지 파일만 넣을 수 있어요.') } else setFile(picked)
-                }}
-              />
-              <p className="mt-1.5 text-caption text-muted">PDF나 이미지를 넣을 수 있어요.{isMock && ' 지금은 예시 버전이라 새로고침하면 파일이 사라져요. 파일은 이 기기 밖으로 나가지 않아요.'}</p>
-            </div>
-          )}
+          {contentType === 'file' && <FilePicker current={old} file={file} deviceOnly={deviceOnly} disabled={save.isPending} onFile={setFile} onDeviceOnly={setDeviceOnly} />}
           {contentType === 'link' && (
             <div className="mt-2">
               <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" value={url} disabled={lookup.isPending} onChange={(event) => { setUrl(event.target.value); setSource(''); lookup.reset() }} />
@@ -144,7 +153,10 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
           </div>
           <Button variant="quiet" className="mt-1 -ml-4" onClick={() => setRows([...rows, emptyRow()])}><Plus size={18} />목차 추가</Button>
         </fieldset>
-        <Button type="submit" size="lg" className="w-full" disabled={save.isPending || lookup.isPending}>{material ? '저장하기' : '추가하기'}</Button>
+        {busy && <Progress label={deviceOnly ? '이 기기에 저장하는 중이에요' : '파일을 올리는 중이에요'} ratio={progress} />}
+        {failure && <p role="alert" className="text-danger">{failure}</p>}
+        {busy && !deviceOnly && <Button variant="outline" className="w-full" onClick={() => uploading.current?.abort()}>올리기 멈추기</Button>}
+        <Button type="submit" size="lg" className="w-full" disabled={save.isPending || lookup.isPending || refused}>{material ? '저장하기' : '추가하기'}</Button>
         {material && (
           <DeleteButton
             label="자료 삭제" warning={`${material.title}의 ${old?.type === 'file' ? '진도와 목차, 넣은 파일이' : '진도와 목차가'} 모두 사라져요. 캘린더의 일정은 남아요.`} pending={remove.isPending}

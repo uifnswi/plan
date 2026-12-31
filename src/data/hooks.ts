@@ -1,8 +1,9 @@
-import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
 import { queueCompletion } from './offline'
+import type { UploadOptions } from './repository'
 import type {
   FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportRange, Settings, StudyTask, Subject,
 } from './types'
@@ -49,9 +50,8 @@ export function useMaterials() {
   const project = useActiveProject()
   return useSuspenseQuery(read(['materials', project.id], () => repository.listMaterials(project.id))).data
 }
-/** 파일은 클 수 있어 화면을 떠나면 바로 비운다. */
-export const useMaterialFile = (id: string) =>
-  useSuspenseQuery({ ...read(['material-file', id], () => repository.getMaterialFile(id)), gcTime: 0 }).data
+/** 화면을 막지 않는다. 확인하지 못하면 null */
+export const useStorageUsage = () => useQuery(read(['storage-usage'], () => repository.getStorageUsage()))
 
 export function useReport(range: ReportRange) {
   const project = useActiveProject()
@@ -144,7 +144,7 @@ export const useCreateTask = () => useSave((v: NewTask) => repository.createTask
 export const useCreateProject = () => useSave((v: NewProject) => repository.createProject(v), ['projects'])
 export const useUpdateProject = () =>
   useSave((v: { id: string; patch: Partial<NewProject & Pick<Project, 'status'>> }) => repository.updateProject(v.id, v.patch), ['projects', 'project', 'report', 'replan'])
-export const useDeleteProject = () => useSave((id: string) => repository.deleteProject(id), ['projects', 'project'], '삭제하지 못했어요. 다시 시도해 주세요.')
+export const useDeleteProject = () => useSave((id: string) => repository.deleteProject(id), ['projects', 'project', 'storage-usage'], '삭제하지 못했어요. 다시 시도해 주세요.')
 export const useSwitchProject = () => useSave((id: string) => repository.setCurrentProject(id), ['project'])
 
 export function useSaveSubject() {
@@ -164,26 +164,43 @@ export function useDeleteSubject() {
       client.setQueriesData<StudyTask[]>({ queryKey: ['tasks'] }, (list) => list?.filter((t) => t.subjectId !== id))
       client.setQueriesData<Material[]>({ queryKey: ['materials'] }, (list) => list?.filter((m) => m.subjectId !== id))
       client.removeQueries({ queryKey: ['report'] })
+      void client.invalidateQueries({ queryKey: ['storage-usage'] })
       client.setQueriesData<Subject[]>({ queryKey: ['subjects'] }, (list) => list?.filter((s) => s.id !== id))
     },
     onError: () => notify('삭제하지 못했어요. 다시 시도해 주세요.'),
   })
 }
 
-/** 자료를 저장하고, 새로 고른 파일이 있으면 이어서 올린다. */
-export const useSaveMaterial = () =>
-  useSave(async (v: { id?: string; input: NewMaterial; file?: File }) => {
-    const saved = v.id ? await repository.updateMaterial(v.id, v.input) : await repository.createMaterial(v.input)
-    if (!v.file) return saved
-    try {
-      return await repository.setMaterialFile(saved.id, v.file)
-    } catch {
-      notify('자료는 저장했지만 파일은 넣지 못했어요. 수정에서 다시 넣어 주세요.')
-      return saved
-    }
-  }, ['materials', 'material-file'])
+/** 자료는 저장했지만 파일은 저장하지 못한 경우 */
+export class FileNotSaved extends Error {
+  readonly material: Material
+  constructor(material: Material, cause: unknown) {
+    super(cause instanceof Error ? cause.message : '', { cause })
+    this.material = material
+  }
+}
+/** 자료를 저장한다. 고치는 자료는 파일부터 올려서, 실패하면 이전 내용이 그대로 남는다. */
+export function useSaveMaterial() {
+  const client = useQueryClient()
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async (v: { id?: string; input: NewMaterial; keepContent?: boolean; file?: File; upload?: UploadOptions }) => {
+      const { content: _content, ...rest } = v.input
+      // 그대로 둔 파일 정보는 보내지 않는다. 다른 기기에서 바꾼 파일을 되돌릴 수 있다.
+      if (!v.file) return v.id ? repository.updateMaterial(v.id, v.keepContent ? rest : v.input) : repository.createMaterial(v.input)
+      if (v.id) {
+        await repository.setMaterialFile(v.id, v.file, v.upload)
+        return repository.updateMaterial(v.id, rest)
+      }
+      const created = await repository.createMaterial({ ...v.input, content: null })
+      try { return await repository.setMaterialFile(created.id, v.file, v.upload) }
+      catch (error) { throw new FileNotSaved(created, error) }
+    },
+    onSettled: () => Promise.all(['materials', 'storage-usage'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
+  })
+}
 export const useDeleteMaterial = () =>
-  useSave((id: string) => repository.deleteMaterial(id), ['materials', 'tasks'], '삭제하지 못했어요. 다시 시도해 주세요.')
+  useSave((id: string) => repository.deleteMaterial(id), ['materials', 'tasks', 'storage-usage'], '삭제하지 못했어요. 다시 시도해 주세요.')
 export const useUpdateMaterial = () =>
   useSave((v: { id: string; patch: Partial<NewMaterial> }) => repository.updateMaterial(v.id, v.patch), ['materials'])
 

@@ -22,6 +22,7 @@ export function MaterialDetail({ material: m, subject, onEdit }: { material: Mat
             : <Button onClick={onEdit}><Paperclip size={18} />PDF나 링크 연결하기</Button>}
           <Button variant="outline" aria-label={`${m.title} 수정`} onClick={onEdit}>수정</Button>
         </div>
+        {m.content?.type === 'file' && m.content.local && <p className="mt-3 text-caption text-muted">파일은 넣은 기기에만 있어요. 진도는 모든 기기에서 이어져요.</p>}
         {!view && <p className="mt-3 text-caption text-muted">PDF, 이미지, 유튜브나 강의 주소를 연결하면 여기서 열어 볼 수 있어요.</p>}
         <div className="mt-8 mb-8 flex items-center gap-6">
           <SubjectShape shape={subject.shape} color={subject.color} fill={ratio} done={ratio >= 1} size={132} stroke={1.75} className="max-sm:size-26" />

@@ -1,7 +1,14 @@
+import type { StorageUsage } from './fileRules'
 import type {
   Account, AiConnection, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
   PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
 } from './types'
+
+export interface DownloadOptions { onProgress?: (ratio: number) => void; signal?: AbortSignal }
+export interface UploadOptions extends DownloadOptions {
+  /** 서버에 올리지 않고 이 기기에만 둔다. */
+  deviceOnly?: boolean
+}
 
 /** 화면이 데이터에 닿는 유일한 통로. 백엔드가 준비되면 이 인터페이스의 구현만 교체한다. */
 export interface PlannerRepository {
@@ -43,8 +50,10 @@ export interface PlannerRepository {
   /** 연결된 일정은 남기고 연결만 끊는다. */
   deleteMaterial(id: string): Promise<void>
   /** 전에 넣은 파일이 있으면 바꾼다. */
-  setMaterialFile(id: string, file: File): Promise<Material>
-  getMaterialFile(id: string): Promise<Blob>
+  setMaterialFile(id: string, file: File, options?: UploadOptions): Promise<Material>
+  getMaterialFile(material: Pick<Material, 'id' | 'content'>, options?: DownloadOptions): Promise<Blob>
+  /** 서버 전체의 파일 용량. 알 수 없으면 null */
+  getStorageUsage(): Promise<StorageUsage | null>
 
   getReport(projectId: string, range: ReportRange): Promise<Report>
 

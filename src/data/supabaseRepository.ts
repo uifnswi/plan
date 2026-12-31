@@ -1,22 +1,11 @@
-import { createClient } from '@supabase/supabase-js'
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
 import { buildReport } from './report'
+import { clearCachedFiles } from './localFiles'
+import { clearPendingUploads, discardFiles, getStorageUsage, openFile, replaceFile } from './materialFiles'
 import { clearOffline, offlineEnabled } from './offline'
 import type { AuthRepository, PlannerRepository } from './repository'
+import { db, owner, result } from './supabaseClient'
 import type { BaekjoonProblem, FixedEvent, Material, MaterialSection, NewTask, Settings, StudyTask, Subject } from './types'
-
-const url = import.meta.env.VITE_SUPABASE_URL
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-const client = url && key ? createClient(url, key, { auth: { flowType: 'pkce' } }) : null
-const db = () => {
-  if (!client) throw new Error('Supabase URL과 공개 키를 설정해 주세요.')
-  return client
-}
-
-function result<T extends { data: unknown; error: { message: string } | null }>({ data, error }: T): T['data'] {
-  if (error) throw new Error(error.message)
-  return data
-}
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
@@ -26,12 +15,6 @@ const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape'
-
-async function owner() {
-  const { user } = result(await db().auth.getUser())
-  if (!user) throw new Error('로그인이 필요해요.')
-  return user.id
-}
 
 function task(row: Omit<StudyTask, 'materialId'> & { materialId: string | null }): StudyTask {
   return { ...row, materialId: row.materialId ?? undefined }
@@ -45,6 +28,9 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
     if (next.length < 500) return rows
   }
 }
+
+const storedContent = async (id: string) =>
+  result(await db().from('materials').select('id,content').eq('id', id).single()) as Pick<Material, 'id' | 'content'>
 
 export const supabaseRepository: PlannerRepository = {
   getToday: async () => today(),
@@ -71,7 +57,10 @@ export const supabaseRepository: PlannerRepository = {
     return result(await db().from('projects').update(patch).eq('id', id).select(select).single())!
   },
   async deleteProject(id) {
+    const files = await page<Pick<Material, 'id' | 'content'>>((from, to) => db().from('materials').select('id,content,subjects!inner(projectId)')
+      .eq('subjects.projectId', id).order('id').range(from, to))
     result(await db().rpc('delete_project', { project_id: id }))
+    await discardFiles(files).catch(() => {})
   },
   async listSubjects(projectId) {
     const [rows, tasks] = await Promise.all([
@@ -92,7 +81,10 @@ export const supabaseRepository: PlannerRepository = {
     return (await supabaseRepository.listSubjects(row.projectId)).find((subject) => subject.id === id)!
   },
   async deleteSubject(id) {
+    const files = await page<Pick<Material, 'id' | 'content'>>((from, to) => db().from('materials').select('id,content')
+      .eq('subjectId', id).order('id').range(from, to))
     result(await db().from('subjects').delete().eq('id', id).select('id').single())
+    await discardFiles(files).catch(() => {})
   },
   async listTasks(projectId, start, end) {
     const rows = await page((from, to) => db().from('study_tasks').select(`${taskFields},subjects!inner(projectId)`)
@@ -154,23 +146,22 @@ export const supabaseRepository: PlannerRepository = {
     return result(await db().from('materials').insert(input).select(materialFields).single()) as Material
   },
   async updateMaterial(id, patch) {
-    return result(await db().from('materials').update(patch).eq('id', id).select(materialFields).single()) as Material
+    const previous = 'content' in patch ? await storedContent(id) : null
+    const saved = result(await db().from('materials').update(patch).eq('id', id).select(materialFields).single()) as Material
+    if (previous?.content?.type === 'file' && saved.content?.type !== 'file') await discardFiles([previous]).catch(() => {})
+    return saved
   },
   async deleteMaterial(id) {
+    const previous = await storedContent(id)
     result(await db().from('materials').delete().eq('id', id).select('id').single())
+    await discardFiles([previous]).catch(() => {})
   },
-  async setMaterialFile(id, file) {
-    result(await db().from('materials').select('id').eq('id', id).single())
-    const path = `${await owner()}/${id}`
-    const bucket = db().storage.from('study-materials')
-    result(await bucket.upload(path, file, { upsert: true, contentType: file.type }))
-    return supabaseRepository.updateMaterial(id, { content: { type: 'file', name: file.name, mimeType: file.type } })
+  async setMaterialFile(id, file, options = {}) {
+    return replaceFile(await storedContent(id), file, options, async (content) =>
+      result(await db().from('materials').update({ content }).eq('id', id).select(materialFields).single()) as Material)
   },
-  async getMaterialFile(id) {
-    const material = result(await db().from('materials').select('content').eq('id', id).single())
-    if (material?.content?.type !== 'file') throw new Error('등록된 파일이 없어요.')
-    return result(await db().storage.from('study-materials').download(`${await owner()}/${id}`))!
-  },
+  getMaterialFile: (material, options = {}) => openFile(material, options),
+  getStorageUsage,
   async getReport(projectId, range) {
     const [tasks, subjects, settings, sessions] = await Promise.all([
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
@@ -233,6 +224,11 @@ export const supabaseAuthRepository: AuthRepository = {
         await subscription.unsubscribe()
       }
     } catch { /* Unsupported or expired push registration does not block account logout. */ }
+    // 로그아웃 도중 창을 닫아도 파일 사본이 남지 않도록 먼저 지운다.
+    if (data.session) {
+      await clearCachedFiles(data.session.user.id).catch(() => {})
+      clearPendingUploads(data.session.user.id)
+    }
     const { error } = await db().auth.signOut()
     if (error) throw error
     if (data.session) clearOffline(data.session.user.id)
