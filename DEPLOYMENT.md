@@ -6,15 +6,55 @@
 2. Auth에서 이메일 제공자를 확인합니다. Google을 사용할 경우 Supabase Auth에 Google OAuth 설정을 등록합니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
 3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인과 이메일 확인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
 4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 서비스 계정 JWT를 사용하며 YouTube API 키는 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
+5. 재생목록·재생시간이 필요하면 Google Cloud에서 YouTube Data API v3 전용으로 제한된 키를 발급하고 Supabase Edge Function Secrets에 `YOUTUBE_DATA_API_KEY`를 추가합니다. 이 단계는 선택 사항입니다. Google Cloud에서 무료 할당량을 유지하고 한도 상향·유료 전환은 직접 승인합니다. [YouTube Data API 시작하기](https://developers.google.com/youtube/data/getting-started)
+6. Supabase 기본 메일러는 조직 팀 이메일만 보낼 수 있어 공개 이메일 가입에는 자체 SMTP가 필요합니다. 추가 결제 없이 두 계정으로 검증하려면 Google 로그인을 설정하거나, Supabase Auth 대시보드에서 테스트용 고유 계정을 두 개 직접 만듭니다. [Supabase 메일러 제한](https://supabase.com/docs/guides/auth/auth-smtp)
 
 ## Cloudflare Pages
 
 Pages에 GitHub 저장소를 연결하고 Node.js 22, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
+
+Supabase 대시보드에서 조직 플랜이 Free인지 확인한 뒤 프로젝트를 생성합니다. Supabase 가격표에는 무료 프로젝트당 데이터베이스 500 MB와 활성 프로젝트 두 개가 명시돼 있습니다. Cloudflare Pages Free는 월 500회 빌드를 지원합니다. 사용량 대시보드에서 Storage·egress·Edge Function 호출도 확인합니다. 한도 초과 시 데이터 정리 또는 호출량 감소로 대응합니다. [Supabase 가격표](https://supabase.com/pricing) · [Supabase 한도 초과 처리](https://supabase.com/docs/guides/platform/billing-faq) · [Cloudflare Pages 한도](https://developers.cloudflare.com/pages/platform/limits/)
+
+## 운영자가 준비할 정보
+
+- 두 플랫폼의 프로젝트 생성 권한, Pages 빌드에 사용할 GitHub 브랜치와 Supabase 프로젝트 참조 ID를 준비합니다. 로그인 후 CLI를 연결하고 마이그레이션과 Edge Function을 먼저 배포한 뒤 Pages를 배포합니다.
+- 배포 후 `pages.dev` 주소를 Auth Site URL과 허용 리디렉션에 넣습니다. 테스트 계정 A·B로 계획 가져오기, 일정 완료와 자료 진도, 백준 중복 등록, 타이머 휴식·이력 수정 경로를 각각 실행한 후 교차 계정 조회를 확인합니다.
+- 배포 판정에는 Pages URL, 테스트 브랜치 또는 커밋, 적용한 마이그레이션 버전, 두 계정 테스트의 성공·실패를 기록합니다. 서비스 시크릿은 플랫폼 대시보드나 CLI 비밀 저장소에만 등록합니다.
 
 ## 배포 확인
 
 - 시크릿 창에서 보호 경로로 직접 접속해 로그인으로 이동하는지 확인합니다. 확인 이메일, Google 콜백, 로그아웃도 검사합니다.
 - 계정 두 개로 프로젝트를 만든 뒤 서로의 데이터와 파일에 접근할 수 없는지 확인합니다.
 - 같은 계정으로 두 기기를 사용해 계획 가져오기, 타이머 복구와 일정 변경의 재조회를 확인합니다.
-- 휴대전화에서 HTTPS 설치와 오프라인 앱 셸 진입을 확인합니다. 실제 계정 데이터의 오프라인 이용과 쓰기 동기화는 향후 범위입니다.
-- 브라우저 푸시는 HTTPS, 서비스 워커, 사용자 권한, 구독 저장과 서버 발송 작업이 필요합니다. 현재 빌드에는 설정 저장만 포함됩니다. 발송량과 무료 할당량은 대상 프로젝트에서 확인해야 합니다. [Push API 문서](https://developer.mozilla.org/en-US/docs/Web/API/Push_API)
+- 휴대전화에서 HTTPS 설치와 오프라인 캐시, 완료 표시 재접속 동기화를 확인합니다.
+- 휴대전화는 앱을 홈 화면에 설치한 상태에서 푸시를 켜고, 닫은 뒤 예약 알림이 오는지 봅니다. iOS와 iPadOS에는 홈 화면 설치 및 사용자 제스처 조건이 있습니다. [WebKit 지원 조건](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+## 무료 Web Push 배포
+
+1. 로컬에서 `npx web-push generate-vapid-keys`로 프로젝트용 키를 한 번 생성합니다. 공개 키는 Pages 빌드의 `VITE_PUSH_VAPID_PUBLIC_KEY`와 Supabase의 `PUSH_VAPID_PUBLIC_KEY`에 같은 값으로 등록합니다. Supabase Edge Function Secrets에 `PUSH_VAPID_PRIVATE_KEY`, `PUSH_VAPID_CONTACT`(`mailto:` 운영자 주소), 충분히 긴 랜덤 값인 `PUSH_CRON_SECRET`을 등록합니다. 개인 키와 스케줄러 시크릿은 비밀 저장소에만 둡니다.
+2. `supabase functions deploy study-push --no-verify-jwt`로 배포합니다. 이 함수는 Supabase 사용자 JWT 대신 전용 스케줄러 시크릿을 검증합니다. 호출 함수 안에서만 Supabase 서비스 역할 키를 사용합니다.
+3. Supabase Cron에서 `pg_cron`과 `pg_net`을 사용하도록 하고, Vault에서 `planner_project_url`, `planner_push_cron_secret` 이름으로 프로젝트 URL과 같은 크론 시크릿을 설정합니다. 아래 SQL을 SQL Editor에 실행합니다. 매분 호출하면 31일 기준 최대 44,640회이며, 추가 Edge Function 사용량과 함께 무료 한도를 확인합니다. [Supabase Cron과 Edge Functions](https://supabase.com/docs/guides/functions/schedule-functions)
+
+```sql
+select cron.schedule(
+  'planner-study-push', '* * * * *',
+  $$ select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'planner_project_url') || '/functions/v1/study-push',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'planner_push_cron_secret')
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 50000
+  ); $$
+);
+```
+
+4. 두 브라우저에서 푸시를 켜고 현재 시각에 가까운 학습 일정을 등록한 후 탭을 닫아 수신을 검사합니다. 같은 스케줄을 다시 호출해 중복 없이 발송되는지, 푸시를 끈 기기와 로그아웃한 기기에는 알림이 오지 않는지 확인합니다. 전송 요청은 중복 방지를 위해 먼저 기록되며, 이 빌드는 실패한 전달을 다시 보내지 않습니다.
+
+## 오프라인 확인
+
+1. Pages HTTPS에서 로그인한 뒤 설정의 오프라인 저장을 켜고 오늘·캘린더·자료를 한 번씩 엽니다.
+2. 네트워크를 끊고 앱을 다시 열어 최근 화면을 확인합니다. 오늘 일정 하나를 완료하고 앱을 닫았다가 다시 엽니다.
+3. 온라인으로 돌아온 후 두 번째 기기에서 완료 상태를 다시 조회합니다. 같은 완료를 반복 동기화해도 기록이 하나인지 확인합니다.
+4. 로그아웃 후 다른 계정으로 로그인해 이전 계정의 자료가 보이지 않는지 검사합니다. 오프라인 범위는 이미 열어 본 화면과 일정 완료 표시입니다. 파일 본문, 일정 편집, 타이머 제어, 백준 수정은 온라인 연결이 필요합니다.
