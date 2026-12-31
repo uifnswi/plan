@@ -27,6 +27,7 @@ npm run build     # 타입 검사 포함
 npm run preview   # PWA는 여기에서만 동작한다
 npm test          # 규칙, 조회, 데이터베이스
 npm run test:browser
+node tests/browser/layout.mjs   # 모든 화면의 넘침, 잘림, 겹침
 ```
 
 화면을 바꾸면 1440, 820, 390px 폭에서 브라우저로 직접 확인한다.

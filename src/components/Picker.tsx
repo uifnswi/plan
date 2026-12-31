@@ -86,7 +86,7 @@ export function Picker({ name, label, value, display, icon, popup, problem, look
         aria-describedby={[field?.hintId, error && `${uid}-error`].filter(Boolean).join(' ') || undefined}
         onKeyDown={openByKey}
         className={`flex items-center justify-between gap-2 text-left ${look === 'box'
-          ? `${control} h-12 aria-expanded:border-ink ${error ? '!border-danger' : ''}`
+          ? `${control} h-12 aria-expanded:border-ink max-[359px]:px-2.5 ${error ? '!border-danger' : ''}`
           : 'h-11 max-w-full border-b border-ink text-item font-semibold'}`}
       >
         <span id={`${uid}-value`} className="flex min-w-0 items-center gap-2.5">{display}</span>

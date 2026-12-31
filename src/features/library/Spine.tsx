@@ -25,6 +25,7 @@ export function Spine({ material: m, subject, selected, lean, onSelect }: Props)
   return (
     <button
       type="button"
+      title={m.title}
       aria-pressed={selected}
       aria-label={`${m.title}, ${subject.name}, ${Math.round(ratio * 100)}% 완료`}
       onClick={onSelect}
@@ -39,8 +40,8 @@ export function Spine({ material: m, subject, selected, lean, onSelect }: Props)
       >
         {paperBound && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1/4 border-t border-ink" style={{ background: colorVar(subject.color) }} />}
         {m.kind === 'coding' && <span aria-hidden="true" className="absolute inset-y-0 left-1.5 border-l-[5px] border-dotted border-ink" />}
-        <span className={`font-bold tracking-tight whitespace-nowrap [writing-mode:vertical-rl] ${m.kind === 'custom' ? 'text-body' : 'text-[1.1875rem]'}`}>{m.title}</span>
-        {video && <Play size={18} fill="currentColor" />}
+        <span className={`min-h-0 overflow-hidden font-bold tracking-tight text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] ${m.kind === 'custom' ? 'text-body' : 'text-[1.1875rem]'} ${paperBound ? 'max-h-3/4' : ''}`}>{m.title}</span>
+        {video && <Play size={18} fill="currentColor" className="mt-2 shrink-0" />}
       </span>
     </button>
   )
