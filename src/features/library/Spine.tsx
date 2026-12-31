@@ -1,4 +1,5 @@
 import { Play } from 'lucide-react'
+import { progressOf } from '@/data/progress'
 import type { Material, Subject } from '@/data/types'
 import { colorVar } from '@/lib/colors'
 
@@ -17,7 +18,8 @@ interface Props { material: Material; subject: Subject; selected: boolean; lean:
 export function Spine({ material: m, subject, selected, lean, onSelect }: Props) {
   const { height, min, max } = build[m.kind]
   const width = Math.min(max, Math.max(min, m.total / 5))
-  const ratio = m.completed / m.total
+  const progress = progressOf(m)
+  const ratio = progress.completed / progress.total
   const video = m.kind === 'youtube' || m.kind === 'course'
   const paperBound = m.kind === 'workbook' || m.kind === 'custom'
   return (

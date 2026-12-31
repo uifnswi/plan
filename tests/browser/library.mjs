@@ -104,6 +104,7 @@ async function open({ content = null, serviceWorkers = 'block', viewport = { wid
     if (resource === 'logout') return route.fulfill({ status: 204, headers })
     if (resource === 'storage_usage') return json({ usedBytes, ownBytes: 1_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 })
     if (resource === 'unused_material_files') return json([])
+    if (resource === 'materials' && method === 'PATCH' && state.failSaves) return json({ message: 'x' }, 500)
     if (resource === 'materials' && method === 'PATCH') { Object.assign(material, request.postDataJSON()); state.patches.push(request.postDataJSON()) }
     if (resource === 'materials' && method === 'DELETE') rows.materials = []
     if (resource === 'study_tasks' && method === 'PATCH') Object.assign(tasks.find((t) => url.searchParams.get('id') === `eq.${t.id}`), request.postDataJSON())
@@ -133,6 +134,22 @@ const edit = async (page) => { await page.goto(`${origin}/library`); await page.
 const now = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date())
 const taskRow = { id: 'task', subjectId: 'subject', materialId: 'material', sectionId: null, date: now, title: '한국사 공부', scope: '', startTime: '09:00', plannedMinutes: 30, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0, locked: false }
 const pick = async (page, name) => { const button = page.getByRole('button', { name }); await button.click(); return page.getByRole('option').allInnerTexts() }
+
+const fakeYouTube = async (context) => {
+  await context.route(/youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/html', body: '' }))
+  await context.route('**/iframe_api', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    window.loads = []
+    window.YT = { Player: class {
+      constructor(frame, { events }) {
+        window.fire = (name, data) => events[name]({ data })
+        setTimeout(() => { events.onReady(); window.ready = true })
+      }
+      loadVideoById(id) { window.loads.push(id); window.fire(window.blocked ? 'onAutoplayBlocked' : 'onStateChange', 1) }
+      playVideo() { window.fire('onStateChange', 1) }
+      destroy() {}
+    } }
+    window.onYouTubeIframeAPIReady()` }))
+}
 
 const cases = {
   async renders() {
@@ -413,10 +430,109 @@ const cases = {
     const { sections, total, completed } = state.material
     assert.deepEqual([sections.length, total, completed], [178, 178, 7])
     assert.deepEqual([sections[1].id, sections[1].done, sections[1].url], ['kept', true, lesson(2).url])
-    assert.equal(await page.getByRole('link', { name: '3강 유튜브에서 보기', exact: true }).getAttribute('href'), lesson(3).url)
+    assert.equal(sections[2].videoId, 'video000003')
+    await page.getByRole('link', { name: '3강 재생', exact: true }).waitFor()
+    await page.getByText('178강 중 7강').waitFor()
     await page.getByRole('heading', { name: '목차' }).scrollIntoViewIfNeeded()
     await shot(page, 'contents-390')
     await context.close()
+  },
+  async lessons() {
+    const sections = Array.from({ length: 4 }, (_, i) => ({ id: `l${i + 1}`, title: `${i + 1}강 이야기`, range: '', done: i === 1, durationSeconds: 1800, url: `https://www.youtube.com/watch?v=video${String(i + 1).padStart(6, '0')}` }))
+    const material = { kind: 'youtube', title: '한국사 강의', unit: '강', total: 4, completed: 1, sections }
+    const content = { type: 'link', url: 'https://www.youtube.com/playlist?list=PL1234567890' }
+    const tasks = [{ ...taskRow, title: '3강 듣기', sectionId: 'l3' }]
+    const { context, page, state } = await open({ content, material, tasks, viewport: { width: 390, height: 844 } })
+    await fakeYouTube(context)
+    const visit = async () => { await page.goto(`${origin}/library/material`); await page.waitForFunction(() => window.ready) }
+    const loads = () => page.evaluate(() => window.loads)
+    const current = (n) => page.getByRole('heading', { level: 2, name: `${n}강 이야기` }).waitFor()
+    await visit()
+    await current(1)
+    assert.match(await page.locator('iframe').getAttribute('src'), /youtube-nocookie\.com\/embed\/video000001/)
+    assert.deepEqual(await loads(), [], 'opening the material does not start playing')
+    // 끝까지 봐도 완료되지 않는다.
+    await page.evaluate(() => window.fire('onStateChange', 0))
+    await page.getByText('영상이 끝났어요').waitFor()
+    assert.equal(state.patches.length, 0)
+    await shot(page, 'lesson-390')
+    await page.getByRole('button', { name: '완료하고 다음 강의' }).dblclick()
+    await current(3)
+    assert.deepEqual(await loads(), ['video000003'], 'a finished lesson is skipped')
+    await page.getByText('4개 중 2개 완료').waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('[role=checkbox][aria-checked=true]').length === 2)
+    assert.deepEqual([state.material.completed, state.material.sections[0].done, state.material.sections[0].videoId], [2, true, 'video000001'])
+    assert.equal(tasks[0].done, false, 'schedules are finished only by the learner')
+    // 완료한 강의도 골라서 복습한다.
+    await page.getByRole('button', { name: '2강 이야기 재생' }).click()
+    await current(2)
+    assert.equal(await page.locator('[aria-current=true]').innerText().then((text) => text.includes('지금 보는 강의')), true)
+    await page.getByRole('button', { name: '다음 미완료 강의' }).click()
+    await current(3)
+    // 자동 재생이 막히면 버튼을 보여 준다.
+    await page.evaluate(() => { window.blocked = true })
+    await page.getByRole('checkbox', { name: '3강 이야기 완료' }).click()
+    await current(4)
+    await page.getByText('브라우저가 자동 재생을 막았어요').waitFor()
+    await shot(page, 'lesson-blocked')
+    await page.getByRole('button', { name: '재생', exact: true }).click()
+    await page.getByText('브라우저가 자동 재생을 막았어요').waitFor({ state: 'detached' })
+    await page.evaluate(() => window.fire('onError', 150))
+    await page.getByText('앱에서 재생할 수 없는 영상이에요').waitFor()
+    // 다시 열면 첫 미완료 강의다.
+    await visit()
+    await current(4)
+    await page.getByRole('button', { name: '완료하기' }).click()
+    await page.getByText('모든 강의를 들었어요').waitFor()
+    await shot(page, 'lesson-done')
+    await page.waitForTimeout(300)
+    assert.deepEqual([state.material.completed, state.material.total], [4, 4])
+    await page.getByRole('button', { name: '완료 취소' }).click()
+    await page.getByText('모든 강의를 들었어요').waitFor({ state: 'detached' })
+    await page.goto(`${origin}/library`)
+    await page.getByText('4강 중 3강').waitFor()
+    await page.getByRole('link', { name: '1강 이야기 재생' }).click()
+    await current(1)
+    await page.reload()
+    await current(4)
+    await context.close()
+
+    // 숫자로만 적은 예전 진도, 저장 실패, API 차단, 연속 완료
+    const wide = await open({ content, material: { ...material, completed: 3 }, viewport: { width: 1440, height: 900 } })
+    await wide.context.route('**/iframe_api', (route) => route.abort())
+    await wide.context.route(/youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/html', body: '' }))
+    await wide.page.goto(`${origin}/library/material`)
+    await wide.page.getByText('전에 3강까지 봤다고').waitFor()
+    await shot(wide.page, 'lesson-1440')
+    await wide.page.setViewportSize({ width: 820, height: 1100 })
+    assert.equal(await wide.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await shot(wide.page, 'lesson-820')
+    await wide.page.setViewportSize({ width: 1440, height: 900 })
+    await wide.page.getByRole('button', { name: '완료로 표시' }).click()
+    await wide.page.getByText('4개 중 3개 완료').waitFor()
+    await wide.page.getByRole('button', { name: '4강 이야기 재생' }).click()
+    await wide.page.waitForFunction(() => document.querySelector('iframe').src.includes('video000004') && document.querySelector('iframe').src.includes('autoplay=1'))
+    for (const n of [1, 2]) await wide.page.getByRole('checkbox', { name: `${n}강 이야기 완료` }).click()
+    await wide.page.getByText('4개 중 1개 완료').waitFor()
+    await wide.page.waitForTimeout(400)
+    assert.deepEqual(wide.state.material.sections.map((s) => s.done), [false, false, true, false], 'quick changes are all kept')
+    assert.equal(wide.state.material.completed, 1)
+    wide.state.failSaves = true
+    await wide.page.getByRole('checkbox', { name: '1강 이야기 완료' }).click()
+    await wide.page.getByText('완료 표시를 저장하지 못해').waitFor()
+    await wide.page.getByText('4개 중 1개 완료').waitFor()
+    await wide.context.close()
+
+    // 강의별 주소 없이 등록한 재생목록
+    const list = sections.map(({ title, url }) => ({ title, url, range: '' }))
+    const old = await open({ content, material: { ...material, completed: 1, sections: sections.map(({ url: _url, ...s }) => s) }, lookup: () => ({ events: [{ entry: { title: '한국사 강의', source: 'x', sections: list, total: 4 } }] }) })
+    await fakeYouTube(old.context)
+    await old.page.goto(`${origin}/library/material`)
+    await old.page.getByRole('button', { name: '강의 목록 불러오기' }).click()
+    await old.page.getByRole('button', { name: '목차에 넣기' }).click()
+    await old.page.getByRole('button', { name: '완료하고 다음 강의' }).waitFor()
+    assert.deepEqual(old.state.material.sections.map((s) => [s.id, s.done, s.videoId]), sections.map((s, i) => [s.id, s.done, `video00000${i + 1}`]))
+    await old.context.close()
   },
   async books() {
     const book = { isbn: '9788900000008', title: '컴퓨터활용능력 1급 실기', author: '홍길동', publisher: '출판사', provider: '국립중앙도서관' }

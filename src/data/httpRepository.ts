@@ -53,6 +53,7 @@ export const httpRepository: PlannerRepository = {
   listMaterials: (p) => request(`/projects/${id(p)}/materials`),
   createMaterial: (input) => send('POST', '/materials', input),
   updateMaterial: (m, patch) => send('PATCH', `/materials/${id(m)}`, patch),
+  setSectionsDone: (m, sectionIds, done) => send('PATCH', `/materials/${id(m)}/sections`, { sectionIds, done }),
   deleteMaterial: (m) => send('DELETE', `/materials/${id(m)}`),
   setMaterialFile: (m, file, options) =>
     request(`/materials/${id(m)}/file${query({ name: file.name, ...(options?.pages ? { pages: String(options.pages) } : {}) })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),

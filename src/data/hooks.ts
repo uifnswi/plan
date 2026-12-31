@@ -3,6 +3,7 @@ import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
 import { queueCompletion } from './offline'
+import { markSections } from './progress'
 import type { UploadOptions } from './repository'
 import type {
   FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportRange, Settings, StudyTask, Subject,
@@ -203,6 +204,25 @@ export const useDeleteMaterial = () =>
   useSave((id: string) => repository.deleteMaterial(id), ['materials', 'tasks', 'storage-usage'], '삭제하지 못했어요. 다시 시도해 주세요.')
 export const useUpdateMaterial = () =>
   useSave((v: { id: string; patch: Partial<NewMaterial> }) => repository.updateMaterial(v.id, v.patch), ['materials'])
+
+/** 목차의 완료 표시. 누르는 즉시 보이고, 저장에 실패하면 되돌린다. */
+export function useSetSectionsDone() {
+  const client = useQueryClient()
+  const mutationKey = ['sections-done']
+  return useMutation({
+    mutationKey, networkMode: 'always',
+    // 연달아 표시해도 앞의 저장이 끝난 다음에 저장한다.
+    scope: { id: 'sections-done' },
+    mutationFn: (v: { id: string; sectionIds: string[]; done: boolean }) => repository.setSectionsDone(v.id, v.sectionIds, v.done),
+    onMutate: async (v) => {
+      await client.cancelQueries({ queryKey: ['materials'] })
+      client.setQueriesData<Material[]>({ queryKey: ['materials'] }, (list) =>
+        list?.map((m) => (m.id === v.id ? { ...m, ...markSections(m, v.sectionIds, v.done) } : m)))
+    },
+    onError: () => notify('완료 표시를 저장하지 못해 되돌렸어요. 다시 시도해 주세요.'),
+    onSettled: () => { if (client.isMutating({ mutationKey }) === 1) return client.invalidateQueries({ queryKey: ['materials'] }) },
+  })
+}
 
 export const useCreateFixedEvent = () =>
   useSave((v: { input: NewFixedEvent; repeatUntil: string | null }) => repository.createFixedEvent(v.input, v.repeatUntil), ['fixed-events'])

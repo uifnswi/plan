@@ -12,6 +12,8 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 | `push_subscriptions` | 본인 브라우저 구독과 현지 시간대, 지정 시간, 주간 안내 설정 |
 | `study-materials` | 비공개 Storage. 경로 `{user-id}/{material-id}/{uuid}`, PDF 및 지원 이미지 최대 50 MiB. 파일을 바꾸면 새 경로를 쓴다. `path`가 없는 이전 자료는 `{user-id}/{material-id}`에 있다 |
 
+`materials.content.pages`는 PDF의 실제 쪽수이고, `materials.sections[]`는 `id`, `title`, `range`, `done`과 선택 값 `durationSeconds`, `url`, `videoId`(유튜브 영상 ID)를 가집니다. 둘 다 JSON이라 스키마 변경이 없습니다.
+
 ## Edge Function
 
 `POST /functions/v1/resource-metadata`는 로그인 세션이 필요합니다. 제공자가 주지 않은 값은 응답에서 빠집니다.

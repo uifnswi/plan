@@ -2,16 +2,19 @@ import { BookOpen, Paperclip, Play } from 'lucide-react'
 import { readerPath } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
+import { countsLessons, progressOf } from '@/data/progress'
 import type { Material, Subject } from '@/data/types'
 import { viewableOf } from './content'
 import { Contents, ProgressForm } from './MaterialProgress'
+import { OldProgress } from './OldProgress'
 import { PageFix } from './PageFix'
 import { usePdfPages } from './usePdfPages'
 
 const openLabel = { pdf: 'PDF 열기', image: '이미지 열기', youtube: '강의 보기', site: '열기' }
 
 export function MaterialDetail({ material: m, subject, onEdit }: { material: Material; subject: Subject; onEdit: () => void }) {
-  const ratio = m.completed / m.total
+  const { completed, total } = progressOf(m)
+  const ratio = completed / total
   const view = viewableOf(m.content)
   const { pages } = usePdfPages(m)
   return (
@@ -30,12 +33,12 @@ export function MaterialDetail({ material: m, subject, onEdit }: { material: Mat
         <div className="mt-8 mb-8 flex items-center gap-6">
           <SubjectShape shape={subject.shape} color={subject.color} fill={ratio} done={ratio >= 1} size={132} stroke={1.75} className="max-sm:size-26" />
           <div>
-            <p className="text-heading font-semibold">{m.total}{m.unit} 중 {m.completed}{m.unit}</p>
-            <p className="text-muted">{Math.round(ratio * 100)}% 마쳤어요</p>
+            <p className="text-heading font-semibold">{total}{m.unit} 중 {completed}{m.unit}</p>
+            <p className="text-muted">{countsLessons(m) && ratio >= 1 ? '모든 강의를 들었어요' : `${Math.round(ratio * 100)}% 마쳤어요`}</p>
           </div>
         </div>
         <PageFix material={m} pages={pages} />
-        <ProgressForm material={m} pages={pages} />
+        {countsLessons(m) ? <OldProgress material={m} /> : <ProgressForm material={m} pages={pages} />}
       </div>
       <Contents material={m} subject={subject} />
     </section>

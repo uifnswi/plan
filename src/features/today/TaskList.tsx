@@ -55,7 +55,7 @@ function TaskRow({ task, subject, material }: { task: StudyTask; subject: Subjec
           {task.done && seconds === 0 && <button type="button" onClick={() => setLogging(true)} aria-label={`${task.title} 공부한 시간 적기`} className="py-1 text-caption underline underline-offset-4">시간 적기</button>}
         </div>
         {material && canRead(material) && (
-          <ButtonLink to={readerPath(material.id)} variant="quiet" size="icon" aria-label={`${material.title} 열기`} className="-mr-2"><BookOpen size={19} /></ButtonLink>
+          <ButtonLink to={readerPath(material.id)} state={{ sectionId: task.sectionId }} variant="quiet" size="icon" aria-label={`${material.title} 열기`} className="-mr-2"><BookOpen size={19} /></ButtonLink>
         )}
         {!task.done && !running && (
           <Button variant="quiet" size="icon" aria-label={`${task.title} 공부 시작`} onClick={() => timer.start(task.id)} className="-mr-2 max-sm:hidden"><Play size={18} fill="currentColor" /></Button>
