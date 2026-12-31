@@ -13,13 +13,14 @@ import { clock, duration } from '@/lib/date'
 export function FocusPage() {
   const tasks = useTodayTasks()
   const { byId } = useSubjects()
-  const { task, startedAt, start, pause, select, setDone } = useTimer()
+  const { task, startedAt, hasRunningSession, start, pause, select, setDone } = useTimer()
   const seconds = useStudiedSeconds(task)
   const navigate = useNavigate()
   if (!task) {
     return (
       <main className="grid min-h-dvh place-content-center justify-items-center gap-6 px-5">
         <h1 className="text-heading font-semibold">오늘은 잡힌 공부가 없어요</h1>
+        {hasRunningSession && <Button variant="outline" onClick={pause}>공부 타이머 정지</Button>}
         <ButtonLink to={routes.calendar.path}>일정 추가하기</ButtonLink>
       </main>
     )

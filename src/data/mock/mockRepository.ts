@@ -3,7 +3,7 @@ import { NotConnectedError, type AuthRepository, type PlannerRepository } from '
 import type { FixedEvent, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
-import { buildReport } from './report'
+import { buildReport } from '../report'
 
 /** 새로고침하면 처음 상태로 돌아가는 메모리 저장소. */
 const db = structuredClone({

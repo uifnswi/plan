@@ -84,6 +84,7 @@ function useTaskMutation<V extends { id: string }>(
       // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
       if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
       void client.invalidateQueries({ queryKey: ['report'] })
+      void client.invalidateQueries({ queryKey: ['subjects'] })
     },
     onError: () => {
       notify('저장하지 못해 원래대로 되돌렸어요. 다시 시도해 주세요.')

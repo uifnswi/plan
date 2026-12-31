@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router'
+import { AccountGate } from './app/AccountGate'
 import { ErrorView } from './app/ErrorView'
 import { routes } from './app/routes'
 import { Shell } from './app/Shell'
@@ -28,7 +29,7 @@ const router = createBrowserRouter([
       { path: routes.login.path, element: <AuthPage key="login" mode="login" /> },
       { path: routes.signup.path, element: <AuthPage key="signup" mode="signup" /> },
       {
-        element: <Suspense fallback={<p className="p-10 text-muted">불러오는 중이에요</p>}><TimerProvider><Outlet /></TimerProvider></Suspense>,
+        element: <Suspense fallback={<p className="p-10 text-muted">불러오는 중이에요</p>}><AccountGate><TimerProvider><Outlet /></TimerProvider></AccountGate></Suspense>,
         children: [
           { path: routes.focus.path, element: <FocusPage /> },
           { path: routes.reader.path, lazy: lazy(() => import('./pages/ReaderPage').then((m) => m.ReaderPage)) },

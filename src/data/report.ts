@@ -1,5 +1,5 @@
 import { addDays, dateParts, dateRange, daysBetween, toMinutes, weekStart, weekdayName, weekdayOf } from '@/lib/date'
-import type { Report, ReportRange, StudyTask, Subject, TimePair } from '../types'
+import type { Report, ReportRange, StudyTask, Subject, TimePair } from './types'
 
 /** 계획과 타이머 시간은 일정 날짜에, 직접 적은 시간은 실제로 공부한 날에 센다. */
 const sum = (tasks: StudyTask[], from: string, to = from): TimePair => {
@@ -13,7 +13,7 @@ const sum = (tasks: StudyTask[], from: string, to = from): TimePair => {
   return { plannedMinutes: planned, studiedMinutes: Math.floor(seconds / 60) }
 }
 
-/** 서버가 계산할 값을 예시 일정에서 직접 계산한다. */
+/** 저장소에서 읽은 일정과 공부 시간을 기간별로 집계한다. */
 export function buildReport(range: ReportRange, today: string, tasks: StudyTask[], subjects: Subject[], isRest: (date: string) => boolean): Report {
   const monthStart = `${today.slice(0, 8)}01`
   const from = range === 'day' ? today : range === 'week' ? weekStart(today) : monthStart

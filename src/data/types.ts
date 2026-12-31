@@ -141,7 +141,7 @@ export interface PlanProposal {
   summary: string
   changes: PlanChange[]
   /** example: 정해진 규칙으로 만든 예시. 화면에 AI의 답이 아니라고 밝힌다. */
-  source: 'ai' | 'example'
+  source: 'ai' | 'example' | 'import'
 }
 export interface PlanHistoryItem {
   id: string

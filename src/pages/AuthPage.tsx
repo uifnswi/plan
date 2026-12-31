@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
@@ -26,15 +27,22 @@ const GoogleMark = () => (
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const signup = mode === 'signup'
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [confirmation, setConfirmation] = useState(false)
   const [problem, setProblem] = useState<'server' | 'failed' | null>(null)
   const [busy, setBusy] = useState(false)
 
   const run = async (action: () => Promise<void>, move = true) => {
     setBusy(true)
     setProblem(null)
+    setConfirmation(false)
     try {
       await action()
-      if (move) navigate(routes.today.path)
+      if (move) {
+        queryClient.clear()
+        if (signup && !(await authRepository.getAccount())) setConfirmation(true)
+        else navigate(routes.today.path)
+      }
     } catch (e) {
       setProblem(e instanceof NotConnectedError ? 'server' : 'failed')
     }
@@ -71,6 +79,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           <Button type="submit" size="lg" className="w-full" disabled={busy}>{signup ? '가입하기' : '로그인'}</Button>
         </form>
         <div role="alert">
+          {confirmation && <p className="mt-4 text-muted">가입 확인 이메일을 보냈어요. 이메일의 링크를 열어 가입을 완료해 주세요.</p>}
           {problem === 'server' && <p className="mt-4 rounded-xl bg-butter px-4 py-3">로그인 서버가 아직 없어요. 입력한 내용은 어디에도 보내거나 저장하지 않았어요.</p>}
           {problem === 'failed' && <p className="mt-4 text-danger">{signup ? '가입하지 못했어요. 입력한 내용을 확인해 주세요.' : '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'}</p>}
         </div>

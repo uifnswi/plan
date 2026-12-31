@@ -3,12 +3,20 @@ import { Link } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { TextArea } from '@/components/Field'
-import { useActiveProject, useAiConnection, useExampleRequests, useMaterials, usePlanHistory, useRequestProposal, useSettings, useSubjects } from '@/data/hooks'
+import { useActiveProject, useAiConnection, useExampleRequests, useFixedEvents, useMaterials, usePlanHistory, useProjectTasks, useRequestProposal, useSettings, useSubjects } from '@/data/hooks'
 import type { PlanProposal } from '@/data/types'
 import { ProposalReview } from '@/features/manager/ProposalReview'
+import { PlanImport } from '@/features/manager/PlanImport'
 import { shortDate, weekdayName } from '@/lib/date'
 
 const fullPlanRequest = '지금 목표와 자료로 전체 학습 계획을 새로 만들어 줘'
+const supportsImport = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+
+function ProjectPlanImport(props: Pick<Parameters<typeof PlanImport>[0], 'project' | 'subjects' | 'materials' | 'settings'>) {
+  const existing = useProjectTasks()
+  const events = useFixedEvents(props.project.startDate, props.project.endDate)
+  return <PlanImport key={props.project.id} {...props} existing={existing} events={events} />
+}
 
 export function ManagerPage() {
   const connected = useAiConnection().status === 'connected'
@@ -36,7 +44,7 @@ export function ManagerPage() {
         ) : (
           <div className="mt-8 border-y border-ink py-5">
             <p className="text-item font-semibold">ChatGPT가 연결되지 않았어요</p>
-            <p className="mt-1 text-muted">직접 적어서 요청하는 기능은 연결 기능이 준비되면 쓸 수 있어요. 지금은 예시로 흐름을 볼 수 있어요.</p>
+            <p className="mt-1 text-muted">{supportsImport ? '프롬프트를 복사해 ChatGPT에서 계획을 만든 뒤 JSON을 가져올 수 있어요.' : '직접 적어서 요청하는 기능은 연결 기능이 준비되면 쓸 수 있어요. 지금은 예시로 흐름을 볼 수 있어요.'}</p>
           </div>
         )}
         {!proposal && examples.length > 0 && subjects.length > 0 && (
@@ -66,8 +74,9 @@ export function ManagerPage() {
               </div>
             ))}
           </dl>
-          <Button className="mt-5" disabled={!connected || ask.isPending} onClick={() => submit(fullPlanRequest)}>전체 계획 만들기</Button>
-          {!connected && <p className="mt-2 text-caption text-muted">ChatGPT를 연결해야 만들 수 있어요.</p>}
+          {supportsImport
+            ? <ProjectPlanImport project={project} subjects={subjects} materials={materials} settings={settings} />
+            : <Button className="mt-5" disabled={!connected || ask.isPending} onClick={() => submit(fullPlanRequest)}>전체 계획 만들기</Button>}
         </section>
         <section aria-labelledby="history">
           <h2 id="history" className="border-b border-ink pb-3 text-heading font-semibold">바꾼 기록</h2>

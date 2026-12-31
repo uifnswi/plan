@@ -1,11 +1,15 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAddStudyTime, useSetTaskDone, useTodayTasks } from '@/data/hooks'
+import { controlTimer, getRunningTimer } from '@/data/supabaseRepository'
 import type { StudyTask } from '@/data/types'
+import { notify } from '@/lib/notify'
 
 interface Timer {
   /** 지금 공부할 일정. 오늘 일정이 없으면 null */
   task: StudyTask | null
   startedAt: number | null
+  hasRunningSession: boolean
   select: (taskId: string) => void
   start: (taskId?: string) => void
   pause: () => void
@@ -16,6 +20,56 @@ interface Timer {
 const TimerContext = createContext<Timer | null>(null)
 
 export function TimerProvider({ children }: { children: ReactNode }) {
+  return import.meta.env.VITE_DATA_SOURCE === 'supabase'
+    ? <ServerTimerProvider>{children}</ServerTimerProvider>
+    : <LocalTimerProvider>{children}</LocalTimerProvider>
+}
+
+function ServerTimerProvider({ children }: { children: ReactNode }) {
+  const tasks = useTodayTasks()
+  const client = useQueryClient()
+  const queryKey = ['running-timer']
+  const running = useQuery({ queryKey, queryFn: getRunningTimer, refetchInterval: 15_000 })
+  const [selectedId, setSelected] = useState<string | null>(null)
+  const { mutate: saveDone } = useSetTaskDone()
+  const activeId = running.data?.taskId
+  const task = tasks.find((entry) => entry.id === (activeId ?? selectedId)) ??
+    tasks.find((entry) => !entry.done) ?? tasks.at(-1) ?? null
+  const startedAt = activeId === task?.id ? running.data?.startedAt ?? null : null
+
+  const command = useMutation({
+    scope: { id: 'study-timer' },
+    mutationFn: async ({ action, taskId, previous }: { action: 'start' | 'pause'; taskId: string; previous?: string }) => {
+      if (previous && previous !== taskId) await controlTimer('pause', previous)
+      await controlTimer(action, taskId)
+    },
+    onSettled: async () => {
+      await Promise.all([queryKey[0]!, 'tasks', 'report'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+    },
+    onError: () => notify('타이머를 변경하지 못했어요. 실행 중인 타이머와 네트워크를 확인해 주세요.'),
+  })
+  const pause = () => {
+    if (activeId && !command.isPending) command.mutate({ action: 'pause', taskId: activeId })
+  }
+  const select = (id: string) => {
+    if (id !== activeId) pause()
+    setSelected(id)
+  }
+  const start = (id = task?.id) => {
+    if (!id || command.isPending || running.isPending) return
+    setSelected(id)
+    command.mutate({ action: 'start', taskId: id, previous: activeId })
+  }
+  const setDone = (id: string, done: boolean) => {
+    if (command.isPending) return
+    if (id === activeId) command.mutate({ action: 'pause', taskId: id }, { onSuccess: () => saveDone({ id, done }) })
+    else saveDone({ id, done })
+  }
+
+  return <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), select, start, pause, setDone }}>{children}</TimerContext>
+}
+
+function LocalTimerProvider({ children }: { children: ReactNode }) {
   const tasks = useTodayTasks()
   const { mutate: addTime } = useAddStudyTime()
   const { mutate: saveDone } = useSetTaskDone()
@@ -55,7 +109,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     if (done && id === task?.id) setSelectedId(null)
   }
 
-  return <TimerContext value={{ task, startedAt, select, start, pause, setDone }}>{children}</TimerContext>
+  return <TimerContext value={{ task, startedAt, hasRunningSession: startedAt !== null, select, start, pause, setDone }}>{children}</TimerContext>
 }
 
 export function useTimer() {

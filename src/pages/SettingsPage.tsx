@@ -1,12 +1,12 @@
 import { X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Switch } from '@/components/Switch'
 import { authRepository, isMock } from '@/data'
 import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
+import { useTimer } from '@/features/timer/TimerProvider'
 import type { Settings } from '@/data/types'
 import { dateParts, shortDate, weekdayName } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -32,8 +32,8 @@ export function SettingsPage() {
   const ai = useAiConnection()
   const today = useToday()
   const project = useActiveProject()
+  const timer = useTimer()
   const { mutate: save } = useUpdateSettings()
-  const navigate = useNavigate()
   const [restDate, setRestDate] = useState('')
   const rest = settings.restWeekdays
   const aiText = {
@@ -87,7 +87,7 @@ export function SettingsPage() {
         </ul>
       </Section>
 
-      <Section id="ai" title="ChatGPT 연결" detail="서비스 로그인과는 별개예요. 연결하지 않아도 다른 기능은 모두 쓸 수 있어요.">
+      <Section id="ai" title="ChatGPT 연결" detail="공식 연동 권한이 필요해요. AI 매니저에서 프롬프트를 복사해 계획을 가져올 수 있어요.">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><p className="text-item font-semibold">{aiText[0]}</p><p className="text-muted">{aiText[1]}</p></div>
           {ai.status !== 'connected' && <Button variant="outline" disabled>{ai.status === 'unavailable' ? '준비 중' : '연결하기'}</Button>}
@@ -98,7 +98,10 @@ export function SettingsPage() {
         {account ? (
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div><p className="text-item font-semibold">{account.name}</p><p className="text-muted">{account.email}</p></div>
-            <Button variant="outline" onClick={() => authRepository.signOut().then(() => navigate(routes.login.path), () => notify('로그아웃하지 못했어요. 다시 시도해 주세요.'))}>로그아웃</Button>
+            <div className="flex flex-wrap gap-2">
+              {timer.hasRunningSession && <Button variant="outline" onClick={timer.pause}>공부 타이머 정지</Button>}
+              <Button variant="outline" onClick={() => authRepository.signOut().then(() => window.location.replace(routes.login.path), () => notify('로그아웃하지 못했어요. 다시 시도해 주세요.'))}>로그아웃</Button>
+            </div>
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-4">
