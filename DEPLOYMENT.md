@@ -5,6 +5,7 @@
 1. 무료 프로젝트를 만들고 PostgreSQL 마이그레이션을 이름 순서대로 모두 적용합니다. Supabase CLI를 사용한다면 이 폴더에서 `supabase init`으로 로컬 설정을 만들고 `supabase link --project-ref <ref>`, `supabase db push`를 실행합니다. 기존 데이터가 있는 프로젝트라면 먼저 별도 테스트 프로젝트에서 적용합니다. [마이그레이션 문서](https://supabase.com/docs/guides/deployment/database-migrations)
 2. Auth에서 이메일 제공자를 확인합니다. Google을 사용할 경우 Supabase Auth에 Google OAuth 설정을 등록합니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
 3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인과 이메일 확인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
+4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 서비스 계정 JWT를 사용하며 YouTube API 키는 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
 
 ## Cloudflare Pages
 

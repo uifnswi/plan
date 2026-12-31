@@ -1,4 +1,5 @@
 import { Plus, X } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/Button'
 import { DeleteButton } from '@/components/DeleteButton'
@@ -9,6 +10,7 @@ import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { isMock } from '@/data'
 import { useDeleteMaterial, useSaveMaterial, useSubjects } from '@/data/hooks'
+import { lookupResourceMetadata } from '@/data/supabaseRepository'
 import type { Material, MaterialContent, MaterialKind, MaterialSection } from '@/data/types'
 import { notify } from '@/lib/notify'
 
@@ -39,6 +41,10 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
   const old = material?.content ?? null
   const [contentType, setContentType] = useState<ContentType>(old?.type ?? 'none')
   const [file, setFile] = useState<File>()
+  const [title, setTitle] = useState(material?.title ?? '')
+  const [url, setUrl] = useState(old?.type === 'link' ? old.url : '')
+  const lookup = useMutation({ mutationFn: lookupResourceMetadata })
+  const metadata = lookup.variables === url ? lookup.data : undefined
   const edit = (id: string, patch: Partial<MaterialSection>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)))
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -52,7 +58,8 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
       file: contentType === 'file' ? file : undefined,
       input: {
         kind, unit: unit.trim(), content, total, title: String(f.get('title')).trim(), subjectId: String(f.get('subjectId')),
-        source: material && material.kind === kind ? material.source : kinds[kind].label,
+        source: (kind === 'youtube' && content?.type === 'link' ? metadata?.source : undefined) ??
+          (material && material.kind === kind && (old?.type !== 'link' || (content?.type === 'link' && old.url === content.url)) ? material.source : kinds[kind].label),
         completed: Math.min(material?.completed ?? 0, total),
         sections: rows.filter((r) => r.title.trim()).map((r) => ({ ...r, title: r.title.trim(), range: r.range.trim() })),
       },
@@ -63,7 +70,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
     <Sheet title={material ? '자료 수정' : '자료 추가'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-5">
         <Field label="종류"><Select value={kind} onChange={(k) => { setKind(k); setUnit(kinds[k].unit) }} options={(Object.keys(kinds) as MaterialKind[]).map((k) => ({ value: k, label: kinds[k].label }))} /></Field>
-        <Field label="이름"><TextInput name="title" required maxLength={20} defaultValue={material?.title} /></Field>
+        <Field label="이름"><TextInput name="title" required maxLength={isMock ? 20 : 300} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
         <Field label="과목"><Select name="subjectId" defaultValue={material?.subjectId} options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} /></Field>
         <fieldset>
           <legend className="font-medium">열어 볼 내용</legend>
@@ -84,8 +91,16 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
           )}
           {contentType === 'link' && (
             <div className="mt-2">
-              <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" defaultValue={old?.type === 'link' ? old.url : ''} />
+              <TextInput type="url" name="url" aria-label="링크 주소" required pattern="https?://.+" title="https://로 시작하는 주소를 넣어 주세요" placeholder="https://" value={url} disabled={lookup.isPending} onChange={(event) => { setUrl(event.target.value); lookup.reset() }} />
               <p className="mt-1.5 text-caption text-muted">유튜브 영상과 재생목록은 앱 안에서, 다른 사이트는 새 창에서 열려요.</p>
+              {kind === 'youtube' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && (
+                <div className="mt-2 space-y-2">
+                  <Button type="button" variant="outline" disabled={!url.trim() || lookup.isPending}
+                    onClick={() => lookup.mutate(url, { onSuccess: (data) => setTitle(data.title) })}>공개 영상 제목 불러오기</Button>
+                  {metadata && <p className="break-all text-caption text-muted">출처 {metadata.source}</p>}
+                  {lookup.isError && <p role="alert" className="text-danger">{lookup.error.message}</p>}
+                </div>
+              )}
             </div>
           )}
         </fieldset>
@@ -106,7 +121,7 @@ export function MaterialEditor({ material, onClose, onSaved }: { material?: Mate
           </div>
           <Button variant="quiet" className="mt-1 -ml-4" onClick={() => setRows([...rows, emptyRow(rows)])}><Plus size={18} />목차 추가</Button>
         </fieldset>
-        <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>{material ? '저장하기' : '추가하기'}</Button>
+        <Button type="submit" size="lg" className="w-full" disabled={save.isPending || lookup.isPending}>{material ? '저장하기' : '추가하기'}</Button>
         {material && (
           <DeleteButton
             label="자료 삭제" warning={`${material.title}의 ${old?.type === 'file' ? '진도와 목차, 넣은 파일이' : '진도와 목차가'} 모두 사라져요. 캘린더의 일정은 남아요.`} pending={remove.isPending}

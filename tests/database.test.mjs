@@ -31,10 +31,12 @@ test('migrations enforce account isolation and validate plan imports atomically'
   await db.exec(await migration('202612310002_plan_import.sql'))
   await db.exec(await migration('202612310003_timer.sql'))
   await db.exec(await migration('202612310004_replan.sql'))
+  await db.exec(await migration('202612310005_resource_metadata.sql'))
   await db.query('insert into auth.users values ($1), ($2)', [alice, bob])
   await db.exec('set role authenticated')
   const login = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id])
   await login(alice)
+  await db.query("insert into resource_metadata (video_id, title) values ('rfscVS0vtbw', 'Python tutorial')")
   const { rows: [project] } = await db.query(`
     insert into projects (name, "startDate", "endDate") values ('Plan', '2027-01-01', '2027-01-31') returning id
   `)
@@ -72,6 +74,7 @@ test('migrations enforce account isolation and validate plan imports atomically'
   assert.equal((await db.query('select id from study_sessions where ended_at is null')).rows.length, 1)
 
   await login(bob)
+  assert.equal((await db.query('select title from resource_metadata')).rows.length, 0)
   assert.equal((await db.query('select id from study_sessions')).rows.length, 0)
   await assert.rejects(db.query("select control_study_timer('start', $1)", [task.id]), /unfinished task/)
   assert.equal((await db.query('select id from projects')).rows.length, 0)

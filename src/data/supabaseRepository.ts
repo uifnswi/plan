@@ -232,3 +232,12 @@ export async function replanMissedTasks(projectId: string, date: string): Promis
 export async function restoreReplan(id: string) {
   result(await db().rpc('restore_replan', { revision_id: id }))
 }
+
+export async function lookupResourceMetadata(url: string) {
+  const response = await db().functions.invoke<{ title: string; source: string }>('resource-metadata', { body: { url } })
+  if (response.error && 'context' in response.error && response.error.context instanceof Response && response.error.context.status === 429) {
+    throw new Error('자료 조회 한도에 도달했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.')
+  }
+  if (response.error || !response.data) throw new Error('공개 영상 제목을 확인하지 못했어요. 링크를 확인하거나 직접 입력해 주세요.')
+  return response.data
+}

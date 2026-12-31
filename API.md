@@ -10,6 +10,10 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 | `study_sessions`, `plan_revisions` | 본인 기록 조회. 서버 RPC에서 작성 |
 | `study-materials` | 비공개 Storage. 경로 `{user-id}/{material-id}`, PDF 및 지원 이미지 최대 10 MiB |
 
+## Edge Function
+
+`POST /functions/v1/resource-metadata`는 로그인 세션과 `{ "url": "https://www.youtube.com/watch?v=..." }`를 받습니다. 공개 영상의 제목과 정규화한 원본 URL을 반환합니다. 캐시는 사용자별로 분리되며 7일간 사용합니다. 지원하지 않는 링크는 400, 인증 실패는 401, 공개 제목이 없으면 404, 조회 한도에 도달하면 429를 응답합니다.
+
 ## PostgreSQL RPC
 
 - `delete_project(project_id)`는 본인 프로젝트를 삭제합니다. 같은 계정의 삭제 요청을 순차 처리하며 마지막 프로젝트는 유지합니다.
