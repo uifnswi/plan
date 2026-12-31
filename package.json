@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:browser": "node tests/browser/smoke.mjs",
+    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/files.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
@@ -22,6 +22,7 @@
     "react-router": "^7.18.8",
     "recharts": "^3.11.3",
     "temporal-polyfill": "^1.0.9",
+    "tus-js-client": "^4.3.1",
     "wanted-sans": "^1.0.3"
   },
   "devDependencies": {
@@ -30,6 +31,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "fake-indexeddb": "^6.2.9",
     "playwright": "^1.66.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",

@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { build, preview } from 'vite'
+
+// 실제 Supabase 대신 메모리 서버로 업로드, 열람, 기기 저장, 로그아웃을 확인한다.
+const ref = 'planner-files-test'
+process.env.VITE_DATA_SOURCE = 'supabase'
+process.env.VITE_SUPABASE_URL = `https://${ref}.supabase.co`
+process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'browser-fixture'
+process.env.VITE_PUSH_VAPID_PUBLIC_KEY = ''
+const shots = process.env.PLANNER_SCREENSHOTS
+if (shots) await mkdir(shots, { recursive: true })
+
+const uid = '00000000-0000-0000-0000-000000000001'
+const user = { id: uid, email: 'test@example.test', user_metadata: { name: '파일 테스트' } }
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const expiry = Math.floor(Date.now() / 1000) + 3600
+const session = { access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: uid, exp: expiry })}.x`, refresh_token: 'x', expires_at: expiry, expires_in: 3600, token_type: 'bearer', user }
+
+function pdf(objects) {
+  const chunks = [Buffer.from('%PDF-1.4\n')]
+  const offsets = []
+  let length = chunks[0].length
+  const push = (data) => { chunks.push(data); length += data.length }
+  objects.forEach((object, i) => { offsets.push(length); push(Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), Buffer.from(object), Buffer.from('\nendobj\n')])) })
+  const start = length
+  push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`))
+  return Buffer.concat(chunks)
+}
+const stream = (data, dict = '') => Buffer.concat([Buffer.from(`<<${dict}/Length ${data.length}>>stream\n`), Buffer.from(data), Buffer.from('\nendstream')])
+const head = (pages, resources) => ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Kids[${'3 0 R '.repeat(pages)}]/Count ${pages}>>`,
+  `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<<${resources}>>>>`]
+const plain = pdf([...head(3, '/Font<</F1 5 0 R>>'), stream('BT /F1 40 Tf 60 700 Td (Plain page) Tj ET'), '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'])
+const utf16 = [...'글꼴을 넣지 않은 한글'].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')
+const korean = pdf([...head(1, '/Font<</F1 5 0 R>>'), stream(`BT /F1 40 Tf 60 700 Td <${utf16}> Tj ET`),
+  '<</Type/Font/Subtype/Type0/BaseFont/HYSMyeongJo-Medium/Encoding/UniKS-UCS2-H/DescendantFonts[6 0 R]>>',
+  '<</Type/Font/Subtype/CIDFontType0/BaseFont/HYSMyeongJo-Medium/CIDSystemInfo<</Registry(Adobe)/Ordering(Korea1)/Supplement 1>>/FontDescriptor 7 0 R>>',
+  '<</Type/FontDescriptor/FontName/HYSMyeongJo-Medium/Flags 6/FontBBox[0 -148 1001 880]/ItalicAngle 0/Ascent 880/Descent -148/CapHeight 700/StemV 60>>'])
+
+const output = await mkdtemp(join(process.cwd(), '.planner-browser-files-'))
+const origin = 'http://127.0.0.1:4178'
+let server
+let browser
+const failures = []
+
+async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {} } = {}) {
+  const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers, viewport })
+  const material = { id: 'material', subjectId: 'subject', kind: 'textbook', title: '한국사 기본서', source: '교재', unit: '쪽', total: 300, completed: 0, sections: [], content, subjects: { projectId: 'project' } }
+  const state = { material, files: new Map(Object.entries(files)), downloads: 0, removed: [], uploads: new Map(), breakPatch: 0, patches: [], offsets: [], downloadStatus: 0 }
+  const rows = {
+    projects: [{ id: 'project', name: '파일 검증', startDate: '2026-01-01', endDate: '2028-12-31', status: 'active' }],
+    subjects: [{ id: 'subject', projectId: 'project', name: '한국사', goal: '', currentLevel: '', examDate: null, priority: 1, minimumFrequency: '', note: '', color: 'sky', shape: 'clover' }],
+    planner_settings: [{ current_project: 'project', notifications: {}, restWeekdays: [], restDates: [] }],
+    materials: [material],
+  }
+  await context.route(/planner-files-test(\.storage)?\.supabase\.co/, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Allow-Headers': 'authorization,apikey,content-type,x-client-info,x-upsert,cache-control,prefer,accept-profile,content-profile,tus-resumable,upload-length,upload-metadata,upload-offset,x-supabase-api-version', 'Access-Control-Expose-Headers': '*, Location, Upload-Offset, Upload-Length' }
+    const json = (value, status = 200) => route.fulfill({ status, json: value, headers })
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (url.pathname.includes('/upload/resumable')) {
+      const tus = { ...headers, 'Tus-Resumable': '1.0.0' }
+      if (method === 'POST') {
+        const metadata = Object.fromEntries(request.headers()['upload-metadata'].split(',').map((pair) => pair.split(' ')).map(([k, v]) => [k, Buffer.from(v, 'base64').toString()]))
+        const id = String(state.uploads.size + 1)
+        const body = request.postDataBuffer() ?? Buffer.alloc(0)
+        state.uploads.set(id, { name: metadata.objectName, size: Number(request.headers()['upload-length']), data: body })
+        return route.fulfill({ status: 201, headers: { ...tus, Location: `${url.origin}/storage/v1/upload/resumable/${id}`, 'Upload-Offset': String(body.length) } })
+      }
+      const upload = state.uploads.get(url.pathname.split('/').at(-1))
+      if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...tus, 'Upload-Offset': String(upload.data.length), 'Upload-Length': String(upload.size) } })
+      if (state.breakPatch) return route.fulfill({ status: 403, headers: tus })
+      state.offsets.push(Number(request.headers()['upload-offset']))
+      upload.data = Buffer.concat([upload.data, request.postDataBuffer()])
+      if (upload.data.length === upload.size) state.files.set(upload.name, upload.data)
+      return route.fulfill({ status: 204, headers: { ...tus, 'Upload-Offset': String(upload.data.length) } })
+    }
+    if (url.pathname.startsWith('/storage/v1/object')) {
+      const name = decodeURIComponent(url.pathname.split('/study-materials/')[1] ?? '')
+      if (method === 'DELETE') {
+        const { prefixes } = request.postDataJSON()
+        for (const path of prefixes) { state.files.delete(path); state.removed.push(path) }
+        return json([])
+      }
+      if (method === 'POST') { state.files.set(name, plain); return json({ Key: name, Id: 'x' }) }
+      state.downloads++
+      if (state.downloadStatus) return json({ statusCode: String(state.downloadStatus), error: 'x', message: 'x' }, 400)
+      const body = state.files.get(name)
+      return body ? route.fulfill({ body, contentType: 'application/pdf', headers }) : json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 400)
+    }
+    const resource = url.pathname.split('/').at(-1)
+    if (resource === 'user') return json(user)
+    if (resource === 'logout') return route.fulfill({ status: 204, headers })
+    if (resource === 'storage_usage') return json({ usedBytes, ownBytes: 1_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 })
+    if (resource === 'unused_material_files') return json([])
+    if (resource === 'materials' && method === 'PATCH') { Object.assign(material, request.postDataJSON()); state.patches.push(request.postDataJSON()) }
+    if (resource === 'materials' && method === 'DELETE') rows.materials = []
+    const found = method === 'DELETE' ? [{ id: 'material' }] : rows[resource] ?? []
+    return json(request.headers().accept?.includes('vnd.pgrst.object') ? found[0] ?? null : found)
+  })
+  await context.addInitScript(([key, value]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(key, value); sessionStorage.setItem('seeded', '1') } }, [`sb-${ref}-auth-token`, JSON.stringify(session)])
+  const page = await context.newPage()
+  page.on('pageerror', (error) => failures.push(error.message))
+  return { context, page, state }
+}
+const drawn = (page) => page.waitForFunction(() => {
+  const canvas = document.querySelector('canvas')
+  if (!canvas?.width) return false
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+  for (let i = 0; i < data.length; i += 4) if (data[i] < 128) return true
+  return false
+}, null, { timeout: 15_000 })
+const file = (name, data, extra = {}) => ({ content: { type: 'file', name, mimeType: 'application/pdf', size: data.length, path: `${uid}/material/v1`, ...extra }, files: { [`${uid}/material/v1`]: data } })
+const shot = (page, name) => shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : undefined
+const big = (size) => { const data = Buffer.alloc(size, 32); plain.copy(data); return data }
+const edit = async (page) => { await page.goto(`${origin}/library`); await page.getByRole('button', { name: '한국사 기본서 수정' }).click() }
+
+const cases = {
+  async renders() {
+    const source = await (await browser.newContext()).newPage()
+    await source.setContent('<h1 style="font:60px Malgun Gothic,sans-serif">글꼴을 넣은 한글 문서</h1>')
+    const embedded = await source.pdf()
+    const jpeg = await source.screenshot({ type: 'jpeg' })
+    const { width, height } = source.viewportSize()
+    const scan = pdf([...head(1, '/XObject<</I 5 0 R>>'), stream('595 0 0 400 0 300 cm /I Do'), stream(jpeg, `/Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`)])
+    await source.context().close()
+    await Promise.all(Object.entries({ plain, korean, embedded, scan }).map(async ([name, data]) => {
+      const { context, page } = await open(file(`${name}.pdf`, data))
+      await page.goto(`${origin}/library/material`)
+      await drawn(page).catch(() => { throw new Error(`${name} PDF was not drawn`) })
+      await shot(page, `pdf-${name}`)
+      await context.close()
+    }))
+  },
+  async reading() {
+    const { context, page, state } = await open({ ...file('a.pdf', plain), viewport: { width: 390, height: 844 } })
+    await page.goto(`${origin}/library/material`)
+    await drawn(page)
+    await page.getByRole('button', { name: '다음 쪽' }).click()
+    const width = () => page.locator('canvas').evaluate((canvas) => canvas.getBoundingClientRect().width)
+    const before = await width()
+    await page.getByRole('button', { name: '크게' }).click()
+    await page.waitForFunction((w) => document.querySelector('canvas').getBoundingClientRect().width > w, before)
+    await page.getByRole('button', { name: '작게' }).click()
+    await page.getByRole('button', { name: '2쪽까지 공부했어요' }).click()
+    await page.getByRole('button', { name: '2쪽까지 저장됨' }).waitFor()
+    assert.equal(state.material.completed, 2)
+    assert.equal(state.downloads <= 2, true, 'saving progress must not download the file again')
+    await shot(page, 'reader-390')
+    await context.close()
+  },
+  async openingErrors() {
+    const broken = await open(file('broken.pdf', Buffer.from('%PDF-1.4 broken')))
+    await broken.page.goto(`${origin}/library/material`)
+    await broken.page.getByText('파일은 받았지만 PDF가 손상돼').waitFor()
+    const missing = await open({ ...file('a.pdf', plain), files: {} })
+    await missing.page.goto(`${origin}/library/material`)
+    await missing.page.getByText('서버에 파일이 없어요').waitFor()
+    await shot(missing.page, 'open-error')
+    missing.state.files.set(`${uid}/material/v1`, plain)
+    await missing.page.getByRole('button', { name: '다시 받기' }).click()
+    await drawn(missing.page)
+    await Promise.all([broken.context.close(), missing.context.close()])
+  },
+  async outdatedVersion() {
+    const { context, page } = await open(file('a.pdf', plain))
+    let served = 0
+    await context.route(/ReaderPage-[^/]+\.js/, (route) => served++ ? route.continue() : route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await page.goto(`${origin}/library`)
+    await page.getByRole('link', { name: 'PDF 열기' }).click()
+    await drawn(page)
+    assert.equal(served, 2)
+    await context.close()
+  },
+  async resumesUpload() {
+    const { context, page, state } = await open({ content: { type: 'file', name: 'old.pdf', mimeType: 'application/pdf' }, files: { [`${uid}/material`]: plain } })
+    const data = big(14 * 1024 * 1024)
+    await edit(page)
+    await page.getByLabel('PDF나 이미지 파일').setInputFiles({ name: 'large.pdf', mimeType: 'application/pdf', buffer: data })
+    state.breakPatch = 1
+    await page.getByRole('button', { name: '저장하기' }).click()
+    await page.getByRole('alert').filter({ hasText: '자료는 바꾸지 않았어요' }).waitFor()
+    assert.equal(state.material.content.name, 'old.pdf')
+    assert.equal(state.files.has(`${uid}/material`), true, 'the old file stays until the new one is linked')
+    await shot(page, 'upload-failed')
+    state.breakPatch = 0
+    await page.getByRole('button', { name: '저장하기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    assert.equal(state.uploads.size, 1, 'a retry continues the same upload')
+    assert.equal(state.offsets[0], 6 * 1024 * 1024)
+    const { path } = state.material.content
+    assert.equal(state.files.get(path).equals(data), true)
+    assert.deepEqual(state.removed, [`${uid}/material`])
+    await page.getByRole('button', { name: '한국사 기본서 수정' }).click()
+    await page.getByRole('button', { name: '자료 삭제' }).click()
+    await page.getByRole('button', { name: '삭제하기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    assert.equal(state.files.size, 0)
+    await context.close()
+  },
+  async consentAndSignOut() {
+    const { context, page, state } = await open(file('a.pdf', plain))
+    await page.goto(`${origin}/library/material`)
+    await drawn(page)
+    await shot(page, 'keep-offer')
+    await page.getByRole('button', { name: '저장', exact: true }).first().click()
+    await page.getByText('이 기기에 저장했어요').waitFor()
+    const before = state.downloads
+    await page.reload()
+    await drawn(page)
+    assert.equal(state.downloads, before, 'a kept file opens without downloading')
+    await page.goto(`${origin}/settings`)
+    await page.getByText('사본 1개').waitFor()
+    await page.getByRole('heading', { name: '자료 파일' }).scrollIntoViewIfNeeded()
+    await shot(page, 'settings-storage')
+    await page.getByRole('button', { name: '로그아웃' }).click()
+    await page.waitForURL('**/login')
+    assert.equal(await stored(page), 0)
+    await context.close()
+  },
+  async deviceOnly() {
+    const { context, page, state } = await open({ usedBytes: 850_000_000 })
+    await edit(page)
+    await page.getByRole('button', { name: '파일', exact: true }).click()
+    const data = big(53 * 1024 * 1024)
+    await page.evaluate((base) => { window.base = base }, plain.toString('base64'))
+    await page.getByLabel('PDF나 이미지 파일').evaluate((input, size) => {
+      const bytes = new Uint8Array(size).fill(32)
+      bytes.set(Uint8Array.from(atob(window.base), (c) => c.charCodeAt(0)))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], 'huge.pdf', { type: 'application/pdf' }))
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, data.length)
+    await page.getByText('서버에 올릴 수 있는 크기를 넘었어요').waitFor()
+    assert.equal(await page.getByRole('button', { name: '저장하기' }).isDisabled(), true)
+    await page.getByRole('dialog').getByText('서버 저장 공간을 850MB 썼어요').waitFor()
+    await shot(page, 'too-large')
+    await page.getByRole('button', { name: '이 기기에만 저장' }).click()
+    await page.getByRole('button', { name: '저장하기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    assert.ok(state.material.content.local)
+    assert.equal(state.files.size, 0)
+    await page.getByRole('link', { name: 'PDF 열기' }).click()
+    await drawn(page)
+    assert.equal(state.downloads, 0)
+    await page.getByRole('button', { name: '1쪽까지 공부했어요' }).click()
+    await page.getByRole('button', { name: '1쪽까지 저장됨' }).waitFor()
+    assert.equal(state.material.completed, 1, 'progress still goes to the server')
+    await page.goto(`${origin}/settings`)
+    await page.getByRole('button', { name: '로그아웃' }).click()
+    await shot(page, 'sign-out')
+    await page.getByRole('button', { name: '남기고 로그아웃' }).click()
+    await page.waitForURL('**/login')
+    assert.equal(await stored(page), 1)
+
+    const other = await open({ content: state.material.content, viewport: { width: 390, height: 844 } })
+    await other.page.goto(`${origin}/library/material`)
+    await other.page.getByText('이 기기에는 파일이 없어요').waitFor()
+    await shot(other.page, 'other-device')
+    await other.page.getByLabel('같은 파일 넣기').setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: plain })
+    await other.page.getByText('크기가 달라요').waitFor()
+    await Promise.all([context.close(), other.context.close()])
+  },
+}
+const stored = (page) => page.evaluate(() => new Promise((resolve) => {
+  const request = indexedDB.open('planner-files')
+  request.onsuccess = () => { const count = request.result.transaction('files').objectStore('files').count(); count.onsuccess = () => resolve(count.result) }
+}))
+
+try {
+  await build({ logLevel: 'error', build: { outDir: output } })
+  server = await preview({ logLevel: 'error', build: { outDir: output }, preview: { host: '127.0.0.1', port: 4178, strictPort: true } })
+  browser = await chromium.launch({ channel: process.env.PLANNER_CHROME_CHANNEL || 'chrome', headless: true })
+  const only = process.argv[2]?.split(',')
+  const names = Object.keys(cases).filter((name) => !only || only.includes(name))
+  const results = await Promise.allSettled(names.map((name) => cases[name]()))
+  results.forEach((outcome, i) => console.log(outcome.status === 'fulfilled' ? 'ok  ' : 'FAIL', names[i], outcome.reason?.stack?.slice(0, 900) ?? ''))
+  if (failures.length) console.log('page errors', failures)
+  if (failures.length || results.some((outcome) => outcome.status === 'rejected')) process.exitCode = 1
+} finally {
+  await browser?.close()
+  await new Promise((resolve) => server ? server.httpServer.close(resolve) : resolve())
+  await rm(output, { recursive: true, force: true })
+}

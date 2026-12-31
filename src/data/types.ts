@@ -63,7 +63,13 @@ export interface MaterialSection {
 
 /** 앱에서 열어 볼 내용. 파일의 본문은 getMaterialFile로 따로 받는다. */
 export type MaterialContent =
-  | { type: 'file'; name: string; mimeType: string }
+  | {
+      type: 'file'; name: string; mimeType: string; size?: number
+      /** 서버 저장 경로. 파일을 바꾸면 경로도 바뀐다. */
+      path?: string
+      /** 서버에 올리지 않고 한 기기에만 둔 파일의 식별자 */
+      local?: string
+    }
   | { type: 'link'; url: string }
 
 export interface Material {

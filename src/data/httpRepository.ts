@@ -56,7 +56,8 @@ export const httpRepository: PlannerRepository = {
   deleteMaterial: (m) => send('DELETE', `/materials/${id(m)}`),
   setMaterialFile: (m, file) =>
     request(`/materials/${id(m)}/file${query({ name: file.name })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),
-  getMaterialFile: (m) => requestFile(`/materials/${id(m)}/file`),
+  getMaterialFile: (m) => requestFile(`/materials/${id(m.id)}/file`),
+  getStorageUsage: async () => null,
 
   getReport: (p, range) => request(`/projects/${id(p)}/report${query({ range })}`),
 

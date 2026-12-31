@@ -5,10 +5,13 @@ import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Switch } from '@/components/Switch'
-import { authRepository, isMock } from '@/data'
+import { isMock } from '@/data'
 import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
 import { useTimer } from '@/features/timer/TimerProvider'
 import { offlineEnabled, readCompletions, setOfflineEnabled, writeOfflineQueries } from '@/data/offline'
+import { DeviceFiles } from '@/features/library/DeviceFiles'
+import { SignOutButton } from '@/features/library/SignOutButton'
+import { StorageStatus } from '@/features/library/StorageStatus'
 import { AvailabilityForm } from '@/features/manager/AvailabilityForm'
 import { PushControls } from '@/features/notifications/PushControls'
 import type { Settings } from '@/data/types'
@@ -101,6 +104,13 @@ export function SettingsPage() {
         <PushControls />
       </Section>}
 
+      {import.meta.env.VITE_DATA_SOURCE === 'supabase' && account?.id && (
+        <Section id="storage" title="자료 파일" detail="서버 용량은 이 서비스를 쓰는 모든 계정이 함께 써요.">
+          <StorageStatus />
+          <DeviceFiles accountId={account.id} />
+        </Section>
+      )}
+
       <Section id="ai" title="ChatGPT 연결" detail="공식 연동 권한이 필요해요. AI 매니저에서 프롬프트를 복사해 계획을 가져올 수 있어요.">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><p className="text-item font-semibold">{aiText[0]}</p><p className="text-muted">{aiText[1]}</p></div>
@@ -114,7 +124,7 @@ export function SettingsPage() {
             <div><p className="text-item font-semibold">{account.name}</p><p className="text-muted">{account.email}</p></div>
             <div className="flex flex-wrap gap-2">
               {timer.hasRunningSession && <Button variant="outline" onClick={timer.pause}>공부 타이머 정지</Button>}
-              <Button variant="outline" onClick={() => authRepository.signOut().then(() => window.location.replace(routes.login.path), () => notify('로그아웃하지 못했어요. 다시 시도해 주세요.'))}>로그아웃</Button>
+              <SignOutButton accountId={account.id} />
             </div>
           </div>
         ) : (

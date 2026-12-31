@@ -1,11 +1,11 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { getDocument, GlobalWorkerOptions, PasswordException, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, GlobalWorkerOptions, InvalidPDFException, PasswordException, version, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/Button'
 
 GlobalWorkerOptions.workerSrc = workerUrl
-const assets = `${import.meta.env.BASE_URL}pdfjs/`
+const assets = `${import.meta.env.BASE_URL}pdfjs/${version}/`
 const zooms = [1, 1.5, 2, 3]
 /** 휴대전화 브라우저가 그릴 수 있는 캔버스 크기의 한계 */
 const MAX_PIXELS = 16_000_000
@@ -42,7 +42,10 @@ export function PdfView({ file, title, startPage, onSavePage, savedPage }: Props
       setPage((p) => (p <= doc.numPages ? p : 1))
       setPdf(doc)
     }).catch((e: unknown) => {
-      if (!stopped) setError(e instanceof PasswordException ? '암호가 걸린 PDF예요. 암호를 푼 파일로 바꿔 주세요.' : 'PDF를 열지 못했어요. 파일이 손상되지 않았는지 확인해 주세요.')
+      if (stopped) return
+      setError(e instanceof PasswordException ? '암호가 걸린 PDF예요. 암호를 푼 파일로 바꿔 주세요.'
+        : e instanceof InvalidPDFException ? '파일은 받았지만 PDF가 손상돼 열 수 없어요. 원본을 확인하고 자료 수정에서 다시 넣어 주세요.'
+          : '파일은 받았지만 PDF 보기 도구를 불러오지 못했어요. 새로고침해 주세요.')
     })
     return () => { stopped = true; stop() }
   }, [file])

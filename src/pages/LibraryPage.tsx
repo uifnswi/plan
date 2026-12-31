@@ -8,6 +8,7 @@ import { useMaterials, useSubjects } from '@/data/hooks'
 import type { Material } from '@/data/types'
 import { MaterialDetail } from '@/features/library/MaterialDetail'
 import { MaterialEditor } from '@/features/library/MaterialEditor'
+import { StorageWarning } from '@/features/library/StorageStatus'
 import { Spine } from '@/features/library/Spine'
 import { BaekjoonProblems } from '@/features/library/BaekjoonProblems'
 
@@ -44,6 +45,7 @@ export function LibraryPage() {
           <FilterTabs label="자료 종류" options={options} value={filter} onChange={setFilter} />
         </div>
       </div>
+      <StorageWarning />
       {filter === 'coding' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <BaekjoonProblems />}
       {shown.length === 0 && (
         <div className="mt-12 border-t border-ink pt-8">

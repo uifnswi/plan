@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { readCompletions, readOfflineQueries, removeCompletion, writeOfflineQueries } from '@/data/offline'
+import { clearOtherCaches } from '@/data/localFiles'
 import { syncTaskCompletion } from '@/data/supabaseRepository'
 import { notify } from '@/lib/notify'
 
@@ -8,6 +9,7 @@ export function OfflineGate({ id, children }: { id: string; children: ReactNode 
   const client = useQueryClient()
   const [ready, setReady] = useState(false)
   useEffect(() => {
+    void clearOtherCaches(id).catch(() => {})
     readOfflineQueries(id, client)
     for (const { completion } of readCompletions(id)) {
       client.setQueriesData<{ id: string; done: boolean; doneOn: string | null }[]>({ queryKey: ['tasks'] },

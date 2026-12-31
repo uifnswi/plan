@@ -1,16 +1,14 @@
 import { ArrowLeft, ExternalLink, Pause, Play } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { useMaterialFile, useMaterials, useSubjects, useTodayTasks, useUpdateMaterial } from '@/data/hooks'
+import { useMaterials, useSubjects, useTodayTasks } from '@/data/hooks'
 import type { Material, StudyTask } from '@/data/types'
 import { viewableOf } from '@/features/library/content'
+import { FileViewer } from '@/features/library/FileViewer'
 import { Contents, ProgressForm } from '@/features/library/MaterialProgress'
-import { PdfView } from '@/features/library/PdfView'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { clock } from '@/lib/date'
-import { notify } from '@/lib/notify'
 
 /** 자료를 보면서 타이머와 진도를 함께 다룬다. */
 export function ReaderPage() {
@@ -89,30 +87,4 @@ function Viewer({ material: m }: { material: Material }) {
       )}
     </div>
   )
-}
-
-function FileViewer({ material: m, pdf }: { material: Material; pdf: boolean }) {
-  const file = useMaterialFile(m.id)
-  const update = useUpdateMaterial()
-  const pages = m.unit === '쪽'
-  if (!pdf) return <ImageView file={file} title={m.title} />
-  return (
-    <PdfView
-      file={file} title={m.title} startPage={pages ? m.completed + 1 : 1} savedPage={m.completed}
-      onSavePage={pages ? (page) => {
-        if (page > m.total) notify(`전체 분량이 ${m.total}쪽으로 적혀 있어요. 자료 수정에서 바꿔 주세요.`)
-        else update.mutate({ id: m.id, patch: { completed: page } }, { onSuccess: () => notify('진도를 저장했어요') })
-      } : undefined}
-    />
-  )
-}
-
-function ImageView({ file, title }: { file: Blob; title: string }) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    const next = URL.createObjectURL(file)
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [file])
-  return url ? <img src={url} alt={title} className="max-w-full" /> : null
 }
