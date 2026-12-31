@@ -16,7 +16,6 @@ export const routes = {
   settings: { path: '/settings', label: '설정' },
   focus: { path: '/focus', label: '타이머' },
   login: { path: '/login', label: '로그인' },
-  signup: { path: '/signup', label: '회원가입' },
 } satisfies Record<string, RouteInfo>
 
 export const readerPath = (materialId: string) => `/library/${encodeURIComponent(materialId)}`

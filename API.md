@@ -4,7 +4,7 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 
 | 대상 | 접근 방식 |
 |---|---|
-| Supabase Auth | 비밀번호 로그인·가입, Google PKCE, 현재 계정 조회, 로그아웃 |
+| Supabase Auth | Google PKCE 로그인(이메일 로그인 없음), 현재 계정 조회, 로그아웃 |
 | `projects`, `subjects`, `materials`, `study_tasks`, `personal_events` | 인증된 본인 범위에서 CRUD. 프로젝트 삭제는 RPC 사용 |
 | `planner_settings` | 본인 계정의 현재 프로젝트와 휴식일, 알림 선택 조회 및 부분 저장 |
 | `study_sessions`, `plan_revisions` | 본인 기록 조회. 서버 RPC에서 작성 |

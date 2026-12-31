@@ -75,7 +75,5 @@ export const httpAuthRepository: AuthRepository = {
   getAccount: () => request('/auth/account'),
   // OAuth는 화면 이동으로 시작한다.
   signInWithGoogle: async () => window.location.assign(`${base}/auth/google`),
-  signInWithEmail: (email, password) => send('POST', '/auth/sign-in', { email, password }),
-  signUp: (input) => send('POST', '/auth/sign-up', input),
   signOut: () => send('POST', '/auth/sign-out'),
 }

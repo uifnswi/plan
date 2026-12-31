@@ -205,14 +205,10 @@ export const supabaseAuthRepository: AuthRepository = {
     const user = !navigator.onLine && offlineEnabled(session.user.id) ? session.user : result(await db().auth.getUser()).user
     return user ? { id: user.id, name: user.user_metadata.name ?? user.user_metadata.full_name ?? '', email: user.email ?? '' } : null
   },
-  async signInWithGoogle() {
-    result(await db().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } }))
-  },
-  async signInWithEmail(email, password) {
-    result(await db().auth.signInWithPassword({ email, password }))
-  },
-  async signUp({ name, email, password }) {
-    result(await db().auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: window.location.origin } }))
+  async signInWithGoogle({ chooseAccount } = {}) {
+    result(await db().auth.signInWithOAuth({
+      provider: 'google', options: { redirectTo: window.location.origin, queryParams: chooseAccount ? { prompt: 'select_account' } : undefined },
+    }))
   },
   async signOut() {
     const { data } = await db().auth.getSession()

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, Outlet, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router'
 import { AccountGate } from './app/AccountGate'
 import { ErrorView } from './app/ErrorView'
 import { routes } from './app/routes'
@@ -26,8 +26,9 @@ const router = createBrowserRouter([
     errorElement: <ErrorView />,
     hydrateFallbackElement: <p className="p-10 text-muted">불러오는 중이에요</p>,
     children: [
-      { path: routes.login.path, element: <AuthPage key="login" mode="login" /> },
-      { path: routes.signup.path, element: <AuthPage key="signup" mode="signup" /> },
+      { path: routes.login.path, element: <AuthPage /> },
+      // 예전 회원가입 주소
+      { path: '/signup', element: <Navigate to={routes.login.path} replace /> },
       {
         element: <Suspense fallback={<p className="p-10 text-muted">불러오는 중이에요</p>}><AccountGate><TimerProvider><Outlet /></TimerProvider></AccountGate></Suspense>,
         children: [
