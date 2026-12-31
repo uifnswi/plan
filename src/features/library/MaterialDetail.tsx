@@ -5,12 +5,15 @@ import { SubjectShape } from '@/components/SubjectShape'
 import type { Material, Subject } from '@/data/types'
 import { viewableOf } from './content'
 import { Contents, ProgressForm } from './MaterialProgress'
+import { PageFix } from './PageFix'
+import { usePdfPages } from './usePdfPages'
 
 const openLabel = { pdf: 'PDF 열기', image: '이미지 열기', youtube: '강의 보기', site: '열기' }
 
 export function MaterialDetail({ material: m, subject, onEdit }: { material: Material; subject: Subject; onEdit: () => void }) {
   const ratio = m.completed / m.total
   const view = viewableOf(m.content)
+  const { pages } = usePdfPages(m)
   return (
     <section aria-label={`${m.title} 상세`} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-16">
       <div>
@@ -31,7 +34,8 @@ export function MaterialDetail({ material: m, subject, onEdit }: { material: Mat
             <p className="text-muted">{Math.round(ratio * 100)}% 마쳤어요</p>
           </div>
         </div>
-        <ProgressForm material={m} />
+        <PageFix material={m} pages={pages} />
+        <ProgressForm material={m} pages={pages} />
       </div>
       <Contents material={m} subject={subject} />
     </section>

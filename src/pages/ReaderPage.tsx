@@ -7,6 +7,8 @@ import type { Material, StudyTask } from '@/data/types'
 import { viewableOf } from '@/features/library/content'
 import { FileViewer } from '@/features/library/FileViewer'
 import { Contents, ProgressForm } from '@/features/library/MaterialProgress'
+import { PageFix } from '@/features/library/PageFix'
+import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { clock } from '@/lib/date'
 
@@ -17,6 +19,8 @@ export function ReaderPage() {
   const { byId } = useSubjects()
   const tasks = useTodayTasks().filter((t) => t.materialId === materialId && !t.done)
   const { task: active } = useTimer()
+  // 보기 화면이 파일을 열면서 세므로 따로 받지 않는다.
+  const { pages } = usePdfPages(material, false)
   if (!material) {
     return (
       <main className="grid min-h-dvh place-content-center justify-items-start gap-4 px-5">
@@ -37,9 +41,9 @@ export function ReaderPage() {
         {task && <ReaderTimer task={task} />}
       </header>
       <main className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0"><Viewer key={material.id} material={material} /></div>
+        <div className="min-w-0"><PageFix material={material} pages={pages} /><Viewer key={material.id} material={material} /></div>
         <aside aria-label="진도와 목차" className="space-y-10 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto lg:px-1">
-          <ProgressForm material={material} />
+          <ProgressForm material={material} pages={pages} />
           <Contents material={material} subject={byId(material.subjectId)} />
         </aside>
       </main>

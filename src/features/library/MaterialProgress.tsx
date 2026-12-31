@@ -2,14 +2,16 @@ import { Check, Play } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import { useUpdateMaterial } from '@/data/hooks'
+import { PAGE_UNIT } from '@/data/pages'
 import type { Material, Subject } from '@/data/types'
 import { colorVar } from '@/lib/colors'
 import { notify } from '@/lib/notify'
 import { clock, duration } from '@/lib/date'
 import { totalSeconds } from './applyCatalog'
 
-export function ProgressForm({ material: m }: { material: Material }) {
+export function ProgressForm({ material: m, pages }: { material: Material; pages?: number }) {
   const update = useUpdateMaterial()
+  const max = pages && m.unit === PAGE_UNIT ? Math.min(pages, m.total) : m.total
   return (
     <form
       key={`${m.id}-${m.completed}`}
@@ -19,7 +21,7 @@ export function ProgressForm({ material: m }: { material: Material }) {
         update.mutate({ id: m.id, patch: { completed: Number(new FormData(e.currentTarget).get('completed')) } }, { onSuccess: () => notify('진도를 저장했어요') })
       }}
     >
-      <label className="flex-1"><span className="mb-1.5 block font-medium">어디까지 했나요? ({m.unit})</span><TextInput type="number" name="completed" required min={0} max={m.total} defaultValue={m.completed} inputMode="numeric" /></label>
+      <label className="flex-1"><span className="mb-1.5 block font-medium">어디까지 했나요? ({m.unit})</span><TextInput type="number" name="completed" required min={0} max={max} defaultValue={m.completed} inputMode="numeric" /></label>
       <Button type="submit" variant="outline" className="!h-12">저장</Button>
     </form>
   )

@@ -4,6 +4,7 @@ import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Field, TextArea, TextInput } from '@/components/Field'
 import { importStudyPlan } from '@/data/supabaseRepository'
+import { savedPages, scopeProblem } from '@/data/pages'
 import type { FixedEvent, Material, NewTask, Project, Settings, StudyTask, Subject } from '@/data/types'
 import { notify } from '@/lib/notify'
 import { readStudyPlan } from './importPlan'
@@ -85,6 +86,10 @@ export function PlanImport({ project, subjects, materials, settings, existing, e
         try {
           const entries = readStudyPlan(text)
           if (entries.some((entry) => entry.date < from || entry.date > to)) throw new Error('선택한 기간 밖의 일정이 있어요.')
+          entries.forEach((entry, index) => {
+            const problem = scopeProblem(entry.scope, savedPages(materials.find((m) => m.id === entry.materialId)?.content))
+            if (problem) throw new Error(`${index + 1}번째 일정: ${problem}`)
+          })
           setReplacement(replace ? eligible : [])
           setPreview(entries)
           setProblem('')

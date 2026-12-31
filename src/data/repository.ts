@@ -8,6 +8,8 @@ export interface DownloadOptions { onProgress?: (ratio: number) => void; signal?
 export interface UploadOptions extends DownloadOptions {
   /** 서버에 올리지 않고 이 기기에만 둔다. */
   deviceOnly?: boolean
+  /** PDF의 실제 쪽수 */
+  pages?: number
 }
 
 /** 화면이 데이터에 닿는 유일한 통로. 백엔드가 준비되면 이 인터페이스의 구현만 교체한다. */
@@ -52,6 +54,8 @@ export interface PlannerRepository {
   /** 전에 넣은 파일이 있으면 바꾼다. */
   setMaterialFile(id: string, file: File, options?: UploadOptions): Promise<Material>
   getMaterialFile(material: Pick<Material, 'id' | 'content'>, options?: DownloadOptions): Promise<Blob>
+  /** PDF에서 읽은 쪽수를 파일 정보에 적는다. 그사이 파일이 바뀌었으면 적지 않는다. */
+  recordPdfPages(material: Pick<Material, 'id' | 'content'>, pages: number): Promise<void>
   /** 서버 전체의 파일 용량. 알 수 없으면 null */
   getStorageUsage(): Promise<StorageUsage | null>
 

@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Field, TextInput } from '@/components/Field'
@@ -9,8 +9,10 @@ import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { TimePicker } from '@/components/TimePicker'
 import { useActiveProject, useCreateTask, useDeleteTask, useMaterials, useSubjects, useToday, useUpdateTask } from '@/data/hooks'
+import { scopeProblem } from '@/data/pages'
 import type { StudyTask, TaskSlot } from '@/data/types'
 import { importStudyPlan } from '@/data/supabaseRepository'
+import { usePdfPages } from '@/features/library/usePdfPages'
 import { useTimer } from '@/features/timer/TimerProvider'
 import { TimerRecords } from '@/features/timer/TimerRecords'
 import { StudyLog } from '@/features/today/StudyLog'
@@ -44,6 +46,11 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
   })
   const selected = materials.find((m) => m.id === materialId && m.subjectId === subjectId)
   const start = task ?? slot
+  const { pages } = usePdfPages(selected)
+  const [scope, setScope] = useState(task?.scope ?? '')
+  const scopeError = scopeProblem(scope, pages)
+  const scopeInput = useRef<HTMLInputElement>(null)
+  useEffect(() => { scopeInput.current?.setCustomValidity(scopeError ?? '') }, [scopeError])
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -95,7 +102,10 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
             options={subjects.map((s) => ({ value: s.id, label: s.name, icon: <SubjectShape shape={s.shape} color={s.color} fill={1} size={22} /> }))} />
         </Field>
         <Field label="할 공부"><TextInput name="title" required defaultValue={task?.title} placeholder="예: Part 5 관계사" /></Field>
-        <Field label="범위"><TextInput name="scope" defaultValue={task?.scope} placeholder="예: 142~158쪽" /></Field>
+        <div>
+          <Field label="범위" hint={pages && !scopeError ? `연결한 PDF는 모두 ${pages}쪽이에요.` : undefined}><TextInput ref={scopeInput} name="scope" value={scope} onChange={(event) => setScope(event.target.value)} aria-invalid={Boolean(scopeError)} placeholder={pages ? `예: 1~${Math.min(pages, 10)}쪽` : '예: 142~158쪽'} /></Field>
+          {scopeError && <p role="alert" className="mt-1.5 text-caption text-danger">{scopeError}</p>}
+        </div>
         <Field label="자료">
           <Select
             name="materialId" value={materialId} onChange={(value) => { setMaterialId(value); setSectionId('') }}

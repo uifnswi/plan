@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { repository } from '@/data'
 import { FileError } from '@/data/fileRules'
 import type { Material } from '@/data/types'
+import { fileKey } from './usePdfPages'
 
 interface State { file?: Blob; error?: FileError; ratio?: number }
 
@@ -9,7 +10,7 @@ interface State { file?: Blob; error?: FileError; ratio?: number }
 export function useMaterialFile({ id, content }: Material) {
   const [state, setState] = useState<State>({})
   const [attempt, setAttempt] = useState(0)
-  const source = JSON.stringify(content)
+  const source = fileKey(content)
   useEffect(() => {
     const controller = new AbortController()
     setState({})

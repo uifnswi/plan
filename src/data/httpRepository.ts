@@ -54,8 +54,9 @@ export const httpRepository: PlannerRepository = {
   createMaterial: (input) => send('POST', '/materials', input),
   updateMaterial: (m, patch) => send('PATCH', `/materials/${id(m)}`, patch),
   deleteMaterial: (m) => send('DELETE', `/materials/${id(m)}`),
-  setMaterialFile: (m, file) =>
-    request(`/materials/${id(m)}/file${query({ name: file.name })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),
+  setMaterialFile: (m, file, options) =>
+    request(`/materials/${id(m)}/file${query({ name: file.name, ...(options?.pages ? { pages: String(options.pages) } : {}) })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),
+  recordPdfPages: (m, pages) => send('PATCH', `/materials/${id(m.id)}/file`, { pages }),
   getMaterialFile: (m) => requestFile(`/materials/${id(m.id)}/file`),
   getStorageUsage: async () => null,
 

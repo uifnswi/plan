@@ -1,11 +1,9 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { getDocument, GlobalWorkerOptions, InvalidPDFException, PasswordException, version, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/Button'
+import { openPdf, pdfFailure } from './pdf'
 
-GlobalWorkerOptions.workerSrc = workerUrl
-const assets = `${import.meta.env.BASE_URL}pdfjs/${version}/`
 const zooms = [1, 1.5, 2, 3]
 /** 휴대전화 브라우저가 그릴 수 있는 캔버스 크기의 한계 */
 const MAX_PIXELS = 16_000_000
@@ -16,11 +14,13 @@ interface Props {
   startPage: number
   /** 보고 있는 쪽을 진도로 저장한다. 쪽으로 세는 자료가 아니면 없다. */
   onSavePage?: (page: number) => void
+  /** 파일을 열어 알게 된 실제 쪽수 */
+  onPages: (pages: number) => void
   /** 이보다 앞쪽을 복습할 때는 진도를 되돌리지 않는다. */
   savedPage: number
 }
 
-export function PdfView({ file, title, startPage, onSavePage, savedPage }: Props) {
+export function PdfView({ file, title, startPage, onSavePage, onPages, savedPage }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(startPage)
@@ -29,22 +29,24 @@ export function PdfView({ file, title, startPage, onSavePage, savedPage }: Props
   const frame = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
   const count = pdf?.numPages ?? 0
+  const report = useRef(onPages)
+  useEffect(() => { report.current = onPages })
 
   useEffect(() => {
     let stopped = false
     let stop = () => {}
-    void file.arrayBuffer().then(async (data) => {
-      if (stopped) return
-      const task = getDocument({ data, cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/`, wasmUrl: `${assets}wasm/`, iccUrl: `${assets}iccs/` })
+    void openPdf(file).then(async (task) => {
       stop = () => void task.destroy()
+      if (stopped) return stop()
       const doc = await task.promise
       if (stopped) return
       setPage((p) => (p <= doc.numPages ? p : 1))
       setPdf(doc)
+      report.current(doc.numPages)
     }).catch((e: unknown) => {
       if (stopped) return
-      setError(e instanceof PasswordException ? '암호가 걸린 PDF예요. 암호를 푼 파일로 바꿔 주세요.'
-        : e instanceof InvalidPDFException ? '파일은 받았지만 PDF가 손상돼 열 수 없어요. 원본을 확인하고 자료 수정에서 다시 넣어 주세요.'
+      setError(pdfFailure(e) === 'password' ? '암호가 걸린 PDF예요. 암호를 푼 파일로 바꿔 주세요.'
+        : pdfFailure(e) === 'broken' ? '파일은 받았지만 PDF가 손상돼 열 수 없어요. 원본을 확인하고 자료 수정에서 다시 넣어 주세요.'
           : '파일은 받았지만 PDF 보기 도구를 불러오지 못했어요. 새로고침해 주세요.')
     })
     return () => { stopped = true; stop() }

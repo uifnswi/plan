@@ -101,7 +101,7 @@ export async function discardFiles(materials: Stored[]) {
 /** 새 파일을 저장하고, 자료에 연결된 다음에만 이전 파일을 지운다. */
 export async function replaceFile(previous: Stored, file: File, options: UploadOptions, link: (content: FileContent) => Promise<Material>) {
   const uid = await owner()
-  const info = { type: 'file' as const, name: file.name, mimeType: file.type, size: file.size }
+  const info = { type: 'file' as const, name: file.name, mimeType: file.type, size: file.size, ...(options.pages ? { pages: options.pages } : {}) }
   let content: FileContent
   if (options.deviceOnly) {
     content = { ...info, local: crypto.randomUUID() }

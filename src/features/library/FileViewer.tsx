@@ -6,15 +6,18 @@ import { isMock } from '@/data'
 import { acceptedFiles, checkFile, fileSize } from '@/data/fileRules'
 import { useAccount, useUpdateMaterial } from '@/data/hooks'
 import { keepsFiles, saveLocalFile, setKeepsFiles } from '@/data/localFiles'
+import { PAGE_UNIT, savedPages } from '@/data/pages'
 import type { Material } from '@/data/types'
 import { notify } from '@/lib/notify'
 import { PdfView } from './PdfView'
 import { useMaterialFile } from './useMaterialFile'
+import { useRecordPages } from './usePdfPages'
 
 export function FileViewer({ material: m, pdf }: { material: Material; pdf: boolean }) {
   const { file, error, ratio, retry } = useMaterialFile(m)
   const update = useUpdateMaterial()
-  const pages = m.unit === '쪽'
+  const record = useRecordPages()
+  const pages = m.unit === PAGE_UNIT
   if (error?.code === 'device') return <OtherDevice material={m} onAdded={retry} />
   if (error) {
     return (
@@ -31,9 +34,9 @@ export function FileViewer({ material: m, pdf }: { material: Material; pdf: bool
       <KeepOffer material={m} file={file} />
       {pdf ? (
         <PdfView
-          file={file} title={m.title} startPage={pages ? m.completed + 1 : 1} savedPage={m.completed}
+          file={file} title={m.title} onPages={(count) => { if (savedPages(m.content) !== count) void record(m, count) }} startPage={pages ? m.completed + 1 : 1} savedPage={m.completed}
           onSavePage={pages ? (page) => {
-            if (page > m.total) notify(`전체 분량이 ${m.total}쪽으로 적혀 있어요. 자료 수정에서 바꿔 주세요.`)
+            if (page > m.total) notify(`전체 분량이 ${m.total}쪽으로 적혀 있어요. 위에서 먼저 고쳐 주세요.`)
             else update.mutate({ id: m.id, patch: { completed: page } }, { onSuccess: () => notify('진도를 저장했어요') })
           } : undefined}
         />
