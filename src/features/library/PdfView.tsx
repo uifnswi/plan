@@ -116,17 +116,21 @@ export function PdfView({ file, title, startPage, onPage, onSavePage, onPages, s
     return () => { stopped = true; stop() }
   }, [pdf, page, width, zoom])
 
-  const turn = (next: number) => {
+  const show = (next: number) => {
     setError(null)
     setPage(next)
     if (next !== page) onPage(next)
+  }
+  const turn = (next: number) => {
+    show(next)
     if (frame.current) frame.current.scrollLeft = 0
     window.scrollTo(0, 0)
   }
   // 찾아서 옮겨 간 쪽도 보던 쪽으로만 남는다. 진도는 onSavePage로만 바뀐다.
   const search = usePdfSearch(pdf, page, (to) => {
     reveal.current = true
-    if (to !== page) turn(to)
+    // 맨 위로 올렸다가 다시 내리지 않는다. 새 쪽에서 결과가 보이지 않을 때만 옮긴다.
+    if (to !== page) show(to)
   })
   const go = (to: number) => {
     if (!count) return
@@ -165,7 +169,10 @@ export function PdfView({ file, title, startPage, onPage, onSavePage, onPages, s
     reveal.current = false
     const top = toolbar.current?.getBoundingClientRect().bottom ?? 0
     const bottom = (window.visualViewport?.height ?? window.innerHeight) - 16
-    if (mark.top < top + 8 || mark.bottom > bottom) window.scrollBy(0, mark.top - top - (bottom - top) / 4)
+    // 이미 보이면 두고, 아니면 앞뒤 글이 함께 보일 만큼만 옮긴다.
+    const around = (bottom - top) / 4
+    if (mark.top < top + 8) window.scrollBy(0, mark.top - top - around)
+    else if (mark.bottom > bottom) window.scrollBy(0, mark.bottom - bottom + around)
     const view = frame.current.getBoundingClientRect()
     if (mark.left < view.left || mark.right > view.right) frame.current.scrollLeft += mark.left - view.left - view.width / 4
   }, [boxes, hit, page, zoom])

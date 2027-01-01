@@ -31,10 +31,14 @@
   --font-height: 0;
   --scale-x: 1;
   --rotate: 0deg;
+  /* 바탕 같은 글꼴은 작은 크기에서 글자 폭이 달라진다. 크게 놓고 줄여 폭이 늘 크기에 비례하게 한다. */
+  --enlarge: calc(8 * var(--min-font-size));
   z-index: 1;
-  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
-  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+  font-size: calc(var(--total-scale-factor) * var(--enlarge) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--enlarge)));
 }
+/* 그린 자리에 맞추려고 자간을 준 토막. 폭을 글자마다 재므로 글자끼리 당기거나 합치지 않는다. */
+.pdf-text i { font-style: normal; font-kerning: none; font-variant-ligatures: none; }
 .pdf-text ::selection { background: rgb(32 32 32 / 0.25); color: transparent; }
 .pdf-text br::selection { background: transparent; }
 /* 글이 없는 곳까지 끌어도 쪽 전체가 선택되지 않게 막는다. */
