@@ -366,6 +366,16 @@ const cases = {
       await says(page, '3개 중 2번째')
       await at(page, 2)
       await page.locator('.pdf-hit-now').waitFor()
+      // 눌러서 연 곳에는 표시가 없고, 키보드로 옮기면 테두리 대신 칠한다.
+      const look = () => page.evaluate(() => { const { outlineStyle, backgroundColor } = getComputedStyle(document.activeElement); return [outlineStyle, backgroundColor] })
+      await field(page).click()
+      const clicked = await look()
+      assert.equal(clicked[0], 'none')
+      await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab')
+      await page.waitForTimeout(250)
+      const tabbed = await look()
+      assert.equal(tabbed[0], 'none', 'no focus ring from the keyboard')
+      assert.notEqual(tabbed[1], clicked[1], 'the keyboard focus is filled instead')
       await shot(page, `pdf-search-${viewport.width}`)
       await field(page).press('Enter')
       await says(page, '3개 중 3번째'); await at(page, 3)
@@ -393,7 +403,7 @@ const cases = {
 
       if (viewport.width === 1440) {
         await page.getByLabel('쪽 번호').fill('3'); await page.getByLabel('쪽 번호').press('Enter')
-        const words = page.locator('.pdf-text span', { hasText: 'Toeic' })
+        const words = page.locator('.pdf-text span', { hasText: /Toeic/ })
         await words.waitFor({ state: 'attached' })
         const box = await words.boundingBox()
         await page.mouse.move(box.x + 1, box.y + box.height / 2)

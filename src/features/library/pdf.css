@@ -41,6 +41,10 @@
 .pdf-text .pdf-text-end { position: absolute; inset: 100% 0 0; cursor: default; user-select: none; -webkit-user-select: none; }
 .pdf-text.selecting .pdf-text-end { top: 0; }
 
-.pdf-hit { position: absolute; border-radius: 2px; background: rgb(246 215 108 / 0.38); }
-/* 지금 결과는 테두리로 구분한다. 바깥의 밝은 선은 어두운 쪽에서도 보이게 한다. */
-.pdf-hit-now { outline: 2px solid var(--color-ink); outline-offset: 1px; box-shadow: 0 0 0 4px var(--color-paper); }
+/* 형광펜처럼 칠한다. 곱해서 칠하면 글자가 흐려지지 않고, 아래의 옅은 칠은 어두운 쪽에서도 자리를 보여 준다. */
+.pdf-hit { position: absolute; background: rgb(246 215 108 / 0.1); }
+.pdf-hit::after { content: ''; position: absolute; inset: 0; background: var(--color-butter); opacity: 0.4; mix-blend-mode: multiply; }
+.pdf-hit, .pdf-hit::after { border-radius: 3px; }
+/* 지금 결과는 더 진하게 칠한다. */
+.pdf-hit-now { background: rgb(246 215 108 / 0.2); }
+.pdf-hit-now::after { opacity: 1; }

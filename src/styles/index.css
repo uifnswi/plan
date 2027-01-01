@@ -45,9 +45,24 @@
   h1, h2, h3 { text-wrap: balance; letter-spacing: -0.02em; }
   button, select, summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 2.5px solid var(--color-ink); outline-offset: 3px; }
+  :focus-visible { outline: none; }
   ::selection { background: var(--color-butter); }
 }
+
+/* 키보드로 옮긴 곳은 테두리 대신 칠해서 보여 준다(src/lib/inputMode.ts). 유틸리티보다 앞서도록 레이어 밖에 둔다. */
+html:not([data-pointer]) :focus-visible { background-color: var(--color-butter); color: var(--color-ink); }
+/* 글을 적는 칸은 선택한 글자가 묻히지 않게 옅게 칠한다. */
+html:not([data-pointer]) :is(input, textarea):focus-visible { background-color: color-mix(in srgb, var(--color-butter) 35%, white); }
+/* 켜진 스위치는 손잡이만 칠해 켜짐과 꺼짐을 구분한다. */
+html:not([data-pointer]) [role='switch']:focus-visible { background-color: transparent; }
+html:not([data-pointer]) [role='switch'][aria-checked='false']:focus-visible > span,
+html:not([data-pointer]) [role='switch'][aria-checked='true']:focus-visible > span > span { background-color: var(--color-butter); }
+/* 책은 과목 색이 style에 있어 책등을 직접 칠한다. */
+html:not([data-pointer]) .spine:focus-visible { background-color: transparent; }
+html:not([data-pointer]) .spine:focus-visible > span:last-child { background: var(--color-butter) !important; }
+/* 휠은 위아래가 흐려지므로 가운데 줄만 칠한다. */
+html:not([data-pointer]) .wheel:focus-visible { background-color: transparent; }
+html:not([data-pointer]) .wheel:focus-visible + div { background-color: var(--color-butter); mix-blend-mode: multiply; }
 
 /* 하루의 조각이 바닥에 내려앉는 첫 장면. 화면 전체에서 자동으로 움직이는 것은 이것 하나뿐이다. */
 @keyframes drop {

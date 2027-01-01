@@ -29,7 +29,7 @@ export function Spine({ material: m, subject, selected, lean, onSelect }: Props)
       aria-pressed={selected}
       aria-label={`${m.title}, ${subject.name}, ${Math.round(ratio * 100)}% 완료`}
       onClick={onSelect}
-      className={`group relative shrink-0 origin-bottom-left transition-transform duration-300 ease-(--ease-settle) hover:-translate-y-3 aria-pressed:-translate-y-6 ${lean ? 'ml-9 -rotate-[7deg] hover:-rotate-[4deg] aria-pressed:rotate-0' : ''}`}
+      className={`spine group relative shrink-0 origin-bottom-left transition-transform duration-300 ease-(--ease-settle) hover:-translate-y-3 aria-pressed:-translate-y-6 ${lean ? 'ml-9 -rotate-[7deg] hover:-rotate-[4deg] aria-pressed:rotate-0' : ''}`}
       style={{ width, height }}
     >
       {/* 책갈피: 읽은 만큼 아래로 내려온다 */}

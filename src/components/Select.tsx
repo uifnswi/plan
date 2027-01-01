@@ -43,7 +43,7 @@ export function Select<T extends string>({ options, look, name, label, value, de
               <li
                 key={o.value} role="option" aria-selected={on} tabIndex={-1} data-autofocus={on || undefined}
                 onClick={() => { pick(o.value); close() }}
-                className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 outline-offset-[-2.5px] hover:bg-wash focus:bg-wash aria-selected:font-semibold"
+                className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 hover:bg-wash focus:bg-wash aria-selected:font-semibold"
               >
                 {o.icon}
                 <span className="min-w-0 grow">{o.label}</span>

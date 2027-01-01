@@ -115,10 +115,14 @@ test('archiving hides a subject or project from planning and alerts but keeps ev
     return found
   }
   const exam = `${today}T09:02:00Z`
+  // 재조정 알림은 10분 안의 기록만 보낸다. 테스트를 돌린 시각이 아래 결과에 섞이지 않게 기록 시각을 정해 둔다.
+  await db.exec('reset role')
+  await db.query("update plan_revisions set created_at = $1 where kind = 'replan'", [`${today}T12:00:00Z`])
+  await db.exec('set role authenticated')
   assert.deepEqual(await alerts(exam), ['daily', 'exam', 'exam', 'start', 'start'], 'English and History only')
   await archive(english)
   assert.deepEqual(await alerts(exam), ['daily', 'exam', 'start'], 'History only')
-  const replanned = (await one("select created_at from plan_revisions where kind = 'replan'")).created_at
+  const replanned = `${today}T12:00:00Z`
   assert.ok(!(await alerts(replanned)).includes('replan'))
   await archive(english, false)
   assert.ok((await alerts(replanned)).includes('replan'))
