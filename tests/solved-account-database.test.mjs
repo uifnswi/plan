@@ -82,6 +82,18 @@ test('a solved.ac account syncs without duplicates, keeps the past and can be fo
   assert.equal(await apply(history), 0)
   assert.deepEqual(await saved(), before)
 
+  // 목록에서만 안 풀이는 날짜가 없고, 나중에 날짜를 받으면 채워진다. 이미 있는 날짜는 덮지 않는다.
+  const list = (ids) => db.query(`insert into solved_solves (owner,"problemId","subId",number,title,level) select $1,x,'',x,'목록',3 from unnest($2::int[]) x on conflict (owner,"problemId","subId") do nothing`, [alice, ids])
+  await list([9000, 9500, 2004])
+  const unknown = () => rows('select "problemId" as id from solved_solves where "solvedAt" is null and "clearedAt" is null order by 1')
+  assert.deepEqual(await unknown(), [{ id: 2004 }, { id: 9500 }])
+  assert.equal(await apply([]), 0)
+  assert.deepEqual([await solvedOn(2004), (await taskOf(2004)).done], [null, false], 'no date is made up and no task is finished')
+  await apply([solve(9500, '2026-12-05T00:00:00Z')])
+  assert.deepEqual(await unknown(), [{ id: 2004 }])
+  await db.query('delete from solved_solves where "problemId" in (9500, 2004)')
+  assert.deepEqual(await saved(), before)
+
   const first = await taskOf(2000)
   assert.deepEqual([first.date, first.done, first.on, first.l], [today, true, today, 0])
   assert.equal((await one('select count(*)::int as n from study_sessions where ended_at is null')).n, 0, 'the running timer stops and keeps its time')

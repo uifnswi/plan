@@ -193,9 +193,26 @@ async function account(origin) {
   assert.equal(await inside(/일정에 넣기$/).count(), 0)
   await shot('not-connected')
 
+  // 조회는 됐지만 고를 문제가 없으면 까닭과 할 일을 알려 준다.
+  await inside('학습 설정 바꾸기').waitFor()
+  search = { reason: null, problems: [] }
+  await inside('날짜 다시 고르기').click()
+  await inside('추천받기').click()
+  await dialog.getByText('추천할 문제를 찾지 못했어요').waitFor()
+  await dialog.getByText(/이 난이도와 유형에 맞는 문제가 없었어요.*유형을 더 고르거나/).waitFor()
+  await inside('학습 설정 바꾸기').waitFor()
+  await shot('nothing-found')
+  search = { reason: 'busy', problems: [] }
+  await inside('날짜 다시 고르기').click()
+  await inside('추천받기').click()
+  await dialog.getByText(/조회가 몰려 불러오지 못했어요/).waitFor()
+  await inside('다시 시도하기').click()
+  await dialog.getByText(/조회가 몰려 불러오지 못했어요/).waitFor()
+  assert.equal(await page.getByText('이 종류의 자료가 없어요').count(), 0)
+
   // 장애 때는 저장한 문제로 추천하고, 이미 푼 1000번은 나오지 않는다.
   search = { reason: 'unavailable', problems: [{ ...old, level: 8, tags: ['dp'] }, { number: 1463, title: '1로 만들기', level: 8, tags: ['dp'] }] }
-  await inside('다시 고르기').click()
+  await inside('날짜 다시 고르기').click()
   await inside('추천받기').click()
   await dialog.getByText(/solved\.ac가 응답하지 않아.*12월 20일에 저장했어요/).waitFor()
   assert.deepEqual(await dialog.locator('ol a').allTextContents(), ['1463번 1로 만들기'])
@@ -242,6 +259,7 @@ async function connection(origin, width) {
     solved_accounts: [], solved_settings: [], solved_solves: [],
   }
   const calls = []
+  const saved = []
   let ends = false
   const answer = (body) => {
     calls.push(body)
@@ -258,9 +276,10 @@ async function connection(origin, width) {
         { problemId: 2000, subId: '', number: 2000, title: '추천한 문제', label: null, link: null, level: 8, solvedOn: now },
         { problemId: 31_000, subId: '', number: 1_000_031_000, title: '다른 사이트 문제', label: '정올 1234', link: 'https://jungol.co.kr/problem/1234', level: 9, solvedOn: now },
         { problemId: 1003, subId: '', number: 1003, title: '예전에 푼 문제', label: null, link: null, level: 9, solvedOn: '2025-03-02' },
+        { problemId: 1004, subId: '', number: 1004, title: '날짜 모르는 문제', label: null, link: null, level: 3, solvedOn: null },
       ]
       tables.baekjoon_problems = [{ ...assigned, solvedOn: now, solvedSynced: true }]
-      return { reason: null, more: false, completed: 1 }
+      return { reason: null, more: false, completed: 1, events: 3, listed: 4 }
     }
     if (body.action === 'disconnect') {
       tables.solved_accounts = []; tables.solved_solves = []; tables.solved_settings[0].autoSync = false
@@ -277,7 +296,8 @@ async function connection(origin, width) {
     const name = new URL(request.url()).pathname.split('/').at(-1)
     if (name === 'user') return route.fulfill({ json: user, headers })
     if (name === 'solved-ac') return route.fulfill({ json: answer(request.postDataJSON()), headers })
-    if (request.method() === 'PATCH') { assert.equal(name, 'solved_settings'); Object.assign(tables[name][0], request.postDataJSON()) }
+    if (name === 'coding_settings' && request.method() === 'POST') { saved.push(request.postDataJSON()); Object.assign(tables.coding_settings[0], request.postDataJSON()); return route.fulfill({ status: 201, json: null, headers }) }
+    if (request.method() === 'PATCH' && name !== 'projects') { assert.equal(name, 'solved_settings'); Object.assign(tables[name][0], request.postDataJSON()) }
     const rows = tables[name] ?? []
     return route.fulfill({ json: request.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? null : rows, headers })
   })
@@ -306,20 +326,21 @@ async function connection(origin, width) {
   await page.getByText('기록을 불러오고 일정 1개를 끝냈어요.').waitFor()
   await page.getByText(/^마지막 동기화 /).waitFor()
   await page.getByText('레이팅 1,234, solved.ac에서 321문제 해결').waitFor()
-  await page.getByText(/solved\.ac 티어\(골드 IV\)에서 시작해요/).waitFor()
+  await page.getByText(/직접 정한 실력 브론즈 III.*solved\.ac 티어\(골드 IV\)를 기준으로/).waitFor()
+  await page.getByText(/1문제는 solved\.ac가 푼 날짜를 알려 주지 않아/).waitFor()
 
   // 밖에서 푼 문제도 오늘 목표에 들어가고, 같은 문제는 한 번만 보인다.
   await page.getByText('오늘 2문제 해결').waitFor()
   const today = page.getByRole('region', { name: '오늘의 추천 문제' })
-  const history = page.getByRole('region', { name: /^전체 풀이 기록 3문제/ })
+  const history = page.getByRole('region', { name: /^전체 풀이 기록 4문제/ })
   assert.deepEqual(await today.getByRole('link').allTextContents(), ['2000번 추천한 문제'])
-  assert.deepEqual((await history.getByRole('link').allTextContents()).sort(), ['1003번 예전에 푼 문제', '2000번 추천한 문제', '정올 1234 다른 사이트 문제'])
+  assert.deepEqual((await history.getByRole('link').allTextContents()).sort(), ['1003번 예전에 푼 문제', '1004번 날짜 모르는 문제', '2000번 추천한 문제', '정올 1234 다른 사이트 문제'])
   assert.equal(await history.getByRole('link', { name: /정올 1234/ }).getAttribute('href'), 'https://jungol.co.kr/problem/1234')
   await shot('connected')
   await button('지금 동기화').click()
   await page.waitForFunction(() => !document.body.innerText.includes('불러오는 중이에요'))
   assert.equal(synced(), 2)
-  assert.equal(await history.getByRole('link').count(), 3)
+  assert.equal(await history.getByRole('link').count(), 4)
 
   // 자동 동기화를 끈 동안에는 새로고침해도 불러오지 않는다.
   const reopen = async () => { await page.goto(`${origin}/library`); await button('코딩테스트').click(); await page.getByText('tester, 골드 IV').waitFor(); await page.waitForTimeout(400) }
@@ -342,10 +363,16 @@ async function connection(origin, width) {
 
   // 티어를 실력으로 쓸지 직접 고른다.
   await button('학습 설정 바꾸기').click()
-  assert.equal(await dialog.getByRole('checkbox', { name: /solved\.ac 티어를 현재 실력으로 쓰기/ }).isChecked(), true)
+  assert.equal(await dialog.getByRole('radio', { name: /^solved\.ac 티어, 골드 IV/ }).isChecked(), true)
+  await dialog.getByRole('button', { name: /^현재 실력.*브론즈 III/ }).waitFor()
   await shot('tier-setting')
-  await inside('닫기').click()
+  // 직접 정한 실력을 기준으로 바꾸면 티어와 상관없이 그 실력으로 저장한다.
+  await dialog.getByRole('radio', { name: /^직접 정한 실력/ }).check()
+  await inside('저장하기').click()
   await closed()
+  const own = saved.at(-1)
+  assert.deepEqual([own.currentLevel, own.useTier, own.targetLevel], [3, false, 20])
+  await page.getByText(/직접 정한 실력 브론즈 III.*직접 정한 실력을 기준으로 지금 브론즈 III 안팎을 추천해요/).waitFor()
 
   // 끊으면 불러온 것이 화면에서도 사라지고 배정한 문제는 남는다.
   await button('연결 관리').click()

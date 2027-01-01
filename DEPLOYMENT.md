@@ -78,7 +78,7 @@ GitHub 기본 브랜치를 `develop`으로 바꾸기 전에 기존 PR의 base, �
 - 순서: 마이그레이션 적용 → `develop` 병합(Pages 자동 배포) → 반복 생성, 범위별 수정·삭제 확인. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
 - 화면을 되돌려야 하면 이전 배포로 돌립니다. 열과 함수는 남겨 두어도 예전 화면에 영향이 없습니다.
 
-**`202701010019_problem_recommendation.sql`과 `202701010020_solved_account.sql`은 화면보다 먼저, 차례대로 적용해야 합니다. 운영에는 아직 적용하지 않았습니다.** 새 화면은 `baekjoon_problems.level`과 새 표를 읽으므로, 없으면 코딩테스트 탭, 리포트의 코딩테스트, 내보내기가 열리지 않습니다.
+**`202701010019_problem_recommendation.sql`과 `202701010020_solved_account.sql`은 화면보다 먼저, 차례대로 적용해야 합니다. 운영에는 2027-01-01에 적용했습니다.** 새 화면은 `baekjoon_problems.level`과 새 표를 읽으므로, 없으면 코딩테스트 탭, 리포트의 코딩테스트, 내보내기가 열리지 않습니다.
 
 - 019가 하는 일: `baekjoon_problems`에 추천에 쓰는 열과 다른 사이트의 이름·주소 열, 색인을 더하고, 표 `coding_settings`, `baekjoon_attempts`, `solved_requests`와 함수, 트리거 함수를 만듭니다. 번호에서 만들어지는 `url` 열은 지웠다가 같은 값이 나오게 다시 만듭니다. 기존 행의 번호, 제목, 난이도, 유형, 푼 날짜는 바꾸지 않습니다.
 - 020이 하는 일: `baekjoon_problems`에 기본값이 거짓인 열 2개를 더하고, 표 `solved_settings`, `solved_accounts`, `solved_tokens`, `solved_states`, `solved_solves`와 함수 4개를 만듭니다. 기존 행은 바꾸지 않습니다.

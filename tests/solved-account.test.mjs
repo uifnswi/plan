@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AccountError, accessToken, authorizeUrl, PAGES, readFeed, readIdentity, readRedirect, readTokens, reader, seal, sha256, syncAccount, unseal } from '../supabase/functions/solved-ac/account.ts'
+import { AccountError, accessToken, authorizeUrl, LIST_PAGES, PAGES, readFeed, readIdentity, readRedirect, readSolvedPage, readTokens, reader, seal, sha256, syncAccount, unseal } from '../supabase/functions/solved-ac/account.ts'
+import { tagBook } from '../supabase/functions/solved-ac/solved.ts'
 
 const now = Date.parse('2027-01-10T00:00:00Z')
 const granted = (rest = {}) => ({ status: 200, body: { access_token: 'a2', token_type: 'Bearer', expires_in: 3600, refresh_token: 'r2', scope: 'profile solves offline.access', ...rest } })
@@ -92,22 +93,24 @@ test('the feed keeps only solves and names every judge', () => {
   assert.throws(() => readFeed({}), fails('unavailable'))
 })
 
-function syncing(account, pages, rest = {}) {
-  const calls = { feed: [], applied: [], updates: [], links: [] }
+function syncing(account, pages, { list = () => ({ problems: [], total: 0, pageSize: 50 }), ...rest } = {}) {
+  const calls = { feed: [], applied: [], updates: [], links: [], searches: [], listed: [] }
   const state = { ...account }
   const sync = () => syncAccount(api({
     get: async (path) => {
       const url = new URL(path, 'https://solved.ac')
-      if (url.pathname.endsWith('/me')) return { status: 200, body: { id: 7, handle: 'new name' } }
-      if (url.pathname.endsWith('/tag-progress')) return { status: 200, body: { items: [{ key: 'dp', solved: 3, tried: 1 }, { key: 'bfs', solved: 0, tried: 2 }] } }
+      if (url.pathname.endsWith('/me')) return { status: 200, body: { id: 7, handle: 'new_name' } }
+      if (url.pathname.endsWith('/tag-progress')) return { status: 200, body: { items: [{ key: 'dp', solved: 3, tried: 1 }, { key: 'impl', solved: 2, tried: 0 }, { key: 'bfs', solved: 0, tried: 2 }] } }
       if (url.pathname.startsWith('/api/v4/problems/')) return { status: 200, body: { problemId: 4, ojLinks: [{ ojId: 'j', ojName: '정올', nativeProblemId: '12', url: 'https://j.example/12' }], judgeIds: [] } }
-      if (!url.pathname.endsWith('/feed')) return { status: 200, body: { id: 7, handle: 'new name', tier: 12, rating: 900, solvedCount: 200, bio: 'x' } }
+      if (url.pathname === '/api/v4/problems') { calls.searches.push(url.searchParams.get('q')); return { status: 200, body: list(Number(url.searchParams.get('page'))) } }
+      if (!url.pathname.endsWith('/feed')) return { status: 200, body: { id: 7, handle: 'new_name', tier: 12, rating: 900, solvedCount: 200, bio: 'x' } }
       calls.feed.push([decodeURIComponent(url.pathname), url.searchParams.get('before')])
       return { status: 200, body: pages(url.searchParams.get('before')) }
     }, ...rest,
   }), store(held(30)), {
     account: async () => ({ ...state }), apply: async (events) => { calls.applied.push(...events.map((e) => e.problemId)); return 1 },
-    update: async (patch) => { calls.updates.push(patch); Object.assign(state, patch) }, unlinked: async () => [4], link: async (link) => { calls.links.push(link) },
+    update: async (patch) => { calls.updates.push(patch); Object.assign(state, patch) }, unlinked: async () => [4], book: async () => tagBook(null),
+    list: async (solves, complete) => { calls.listed.push([solves.map((s) => s.problemId), complete]) }, link: async (link) => { calls.links.push(link) },
   })
   return { calls, state, sync }
 }
@@ -117,21 +120,53 @@ test('a long history is read in parts and later syncs read only recent records',
   const total = PAGES + 2
   const long = (before) => { const n = Number(before ?? 0); return { nextCursor: n + 1 < total ? String(n + 1) : null, events: [event(n + 1, new Date(now - n * 40 * 86_400_000).toISOString())] } }
   const first = syncing(connected, long)
-  assert.deepEqual(await first.sync(), { more: true, completed: PAGES })
+  assert.deepEqual(await first.sync(), { more: true, completed: PAGES, events: PAGES, listed: null })
   assert.deepEqual([first.state.cursor, first.state.syncedAt], [String(PAGES), null], 'an unfinished sync is not reported as finished')
-  assert.deepEqual([first.state.handle, first.state.tier, first.state.rating, first.state.solvedCount, first.state.tagSolved, first.state.tierAt], ['new name', 12, 900, 200, { dp: 3 }, new Date(now).toISOString()])
+  assert.deepEqual([first.state.handle, first.state.tier, first.state.rating, first.state.solvedCount, first.state.tagSolved, first.state.tierAt], ['new_name', 12, 900, 200, { dp: 3, implementation: 2 }, new Date(now).toISOString()])
   assert.ok(!JSON.stringify(first.calls.updates).includes('bio'), 'nothing else from the profile is kept')
-  assert.deepEqual(await first.sync(), { more: false, completed: 2 })
+  assert.deepEqual(await first.sync(), { more: false, completed: 2, events: 2, listed: 0 })
   assert.deepEqual(first.calls.feed.map((f) => f[1]), [null, '1', '2', '3', '4', '5'])
   assert.deepEqual([first.state.cursor, first.state.syncedAt], [null, new Date(now).toISOString()])
   assert.deepEqual(first.calls.links, [{ solvedId: 4, label: '정올 12', link: 'https://j.example/12' }])
   const again = syncing({ ...first.state, tierAt: 'kept' }, long)
-  assert.deepEqual(await again.sync(), { more: false, completed: 2 })
+  assert.deepEqual(await again.sync(), { more: false, completed: 2, events: 2, listed: 0 })
   assert.equal(again.calls.feed.length, 2, 'stops after the last 30 days')
   assert.equal(again.state.tierAt, 'kept', 'an unchanged tier does not restart the level')
   const loop = syncing(connected, () => ({ nextCursor: 'same', events: [] }))
   assert.equal((await loop.sync()).more, false)
   assert.equal(loop.calls.feed.length, 2)
+})
+
+const listed = (id, rest = {}) => ({ ...event(id).problem, userStatus: 'solved', ...rest })
+test('solves missing from the feed are read from the list of solved problems', async () => {
+  // 실제로 본 상황: 푼 문제는 136개인데 활동 기록은 비어 있다.
+  const ids = Array.from({ length: 136 }, (_, i) => i + 1)
+  const list = (page) => ({ total: 136, pageSize: 50, problems: ids.slice((page - 1) * 50, page * 50).map((id) => listed(id)) })
+  const empty = () => ({ nextCursor: null, events: [] })
+  const old = syncing(connected, empty, { list })
+  assert.deepEqual(await old.sync(), { more: false, completed: 1, events: 0, listed: 136 })
+  assert.deepEqual(old.calls.searches, Array(3).fill('solved_by:new_name'))
+  assert.deepEqual(old.calls.listed, [[ids, true]])
+  assert.equal(old.state.cursor, null)
+
+  // 조건이 무시돼 남의 문제까지 오면 저장하지 않는다.
+  for (const body of [{ total: 30_000, pageSize: 50, problems: [listed(1, { userStatus: null })] }, { total: 1, pageSize: 50, problems: [listed(1)], diagnostics: [{ code: 'unknown-filter' }] }, {}]) {
+    const wrong = syncing(connected, empty, { list: () => body })
+    assert.equal((await wrong.sync()).listed, null)
+    assert.equal(wrong.calls.listed.length, 0)
+  }
+  assert.equal(readSolvedPage({ total: 1, pageSize: 50, problems: [listed(1, { userStatus: null })] }, 1).solves.length, 1, 'the same total as the profile is trusted')
+
+  const many = syncing(connected, empty, { list: (page) => ({ total: 9999, pageSize: 1, problems: page > LIST_PAGES + 1 ? [] : [listed(page)] }) })
+  assert.equal((await many.sync()).more, true)
+  assert.equal(many.state.cursor, `list:${LIST_PAGES + 1}`)
+  const feeds = many.calls.feed.length
+  assert.equal((await many.sync()).more, false)
+  assert.equal(many.calls.feed.length, feeds, 'the list continues without reading the feed again')
+  assert.deepEqual(many.calls.listed.map((l) => l[1]), [false, false], 'a list read in parts never deletes')
+  let budget = 1
+  const short = syncing(connected, empty, { list, take: async () => budget-- > 0 })
+  assert.deepEqual(await short.sync(), { more: false, completed: 1, events: 0, listed: null }, 'the rest of the sync still finishes')
 })
 
 test('a sync never uses another account or ignores the limit', async () => {

@@ -147,5 +147,8 @@ test('outside solves count for today once and never change days before connectin
   // 직접 적은 날짜가 있으면 solved.ac의 다른 날짜로 한 번 더 세지 않는다.
   assert.equal(solvedByDate({ problems: [problems[0]], solves: [solve(1, '2027-01-04')], startedOn: '2027-01-01' }, '2027-01-01', '2027-01-31').size, 1)
   assert.deepEqual(solvedRecords(problems, solves).map((r) => r.key), ['1', '2', 'solved-50-', 'solved-9-a', '3', 'solved-51-'])
+  const undated = [{ ...solve(60, null), level: 2 }, { ...solve(61, null), level: 9 }]
+  assert.deepEqual(solvedRecords(problems, [...undated, ...solves]).slice(-2).map((r) => r.key), ['solved-61-', 'solved-60-'], 'undated solves come last, hardest first')
+  assert.deepEqual(solvedByDate({ problems, solves: undated, startedOn: '2026-01-01' }, '2026-01-01', '2027-12-31'), solvedByDate({ problems, startedOn: '2026-01-01' }, '2026-01-01', '2027-12-31'), 'and never count for a day')
   assert.deepEqual([problemName({ number: 1000 }), problemName({ number: 1_000_000_001, label: '정올 1' })], ['1000번', '정올 1'])
 })

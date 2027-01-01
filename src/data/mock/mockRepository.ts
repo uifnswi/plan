@@ -6,6 +6,7 @@ import { markSections } from '../progress'
 import type { EventChange, TaskChange } from '../repeats'
 import type { ArchivePeriod, BaekjoonProblem, CodingSettings, FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, ProblemAttempt, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
+import { ANY_TYPE } from '../coding'
 import { catalog } from './problems'
 import { examples } from './proposals'
 import { buildReport, deletionScope } from '../report'
@@ -231,7 +232,7 @@ export const mockRepository: PlannerRepository = {
   },
   findProblems: (queries) => reply({
     reason: null,
-    pools: queries.map((q) => ({ ...q, stale: false, savedAt: null, problems: q.page > 1 ? [] : catalog.filter((p) => p.tags.includes(q.tag) && p.level >= q.low && p.level <= q.high) })),
+    pools: queries.map((q) => ({ ...q, stale: false, savedAt: null, problems: q.page > 1 ? [] : catalog.filter((p) => (q.tag === ANY_TYPE || p.tags.includes(q.tag)) && p.level >= q.low && p.level <= q.high) })),
   }),
   // 예시에서는 계정을 연결할 수 없다. 연결된 것처럼 보여 주지 않는다.
   findProblemLinks: () => reply([]),

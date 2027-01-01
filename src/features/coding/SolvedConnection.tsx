@@ -20,7 +20,8 @@ const when = (at: string) => {
   const day = new Intl.DateTimeFormat('sv-SE').format(d)
   return `${shortDate(day)} ${clockTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`
 }
-const summary = ({ reason, more, completed }: SolvedSync) => (reason ? solvedReasons[reason]
+const summary = ({ reason, more, completed, listed }: SolvedSync) => (reason ? solvedReasons[reason]
+  : listed === null ? '티어와 최근 기록은 불러왔지만 푼 문제 목록은 받지 못했어요. 1분쯤 뒤에 다시 동기화해 주세요.'
   : more ? '기록이 많아 일부만 불러왔어요. 다시 동기화하면 이어서 불러와요.'
     : completed ? `기록을 불러오고 일정 ${completed}개를 끝냈어요.` : '기록을 불러왔어요.')
 

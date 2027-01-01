@@ -44,14 +44,14 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 
 | `action`과 입력 | 결과 |
 |---|---|
-| `search`, `queries: [{ tag, low, high, page }]` 최대 12개 | `{ pools, reason }`. 각 항목은 질문에 `problems`(`number`, `solvedId`, `label`, `link`, `title`, `level`, `tags`), `stale`, `savedAt`을 더한 것입니다. 조회하지 못하면 저장한 문제를 `stale: true`로 줍니다 |
+| `search`, `queries: [{ tag, low, high, page }]` 최대 12개 | `{ pools, reason }`. 각 항목은 질문에 `problems`(`number`, `solvedId`, `label`, `link`, `title`, `level`, `tags`), `stale`, `savedAt`을 더한 것입니다. 조회하지 못하면 저장한 문제를 `stale: true`로 줍니다. `tag`가 `any`면 난이도만으로 찾습니다. 조회한 항목에는 받은 수 `received`와 이미 푼 수 `solved`가 있습니다 |
 | `links`, `ids` 최대 20개(solved.ac 문제 번호) | `links: [{ solvedId, label, link }]`. 원본 주소를 아는 것만 줍니다 |
 | `start`, `redirectUri`, `autoSync` | 동의 화면 주소 `url`. `redirectUri`는 `<오리진>/solved/callback`만 받습니다 |
 | `finish`, `code`, `state` | 연결을 저장합니다 |
-| `sync` | `{ more, completed }`. `more`가 참이면 다시 불러 이어서 읽습니다. `completed`는 새로 끝낸 일정 수입니다 |
+| `sync` | `{ more, completed, events, listed }`. `more`가 참이면 다시 불러 이어서 읽습니다. `completed`는 새로 끝낸 일정 수, `events`는 날짜가 있는 풀이 기록 수, `listed`는 날짜 없이 받은 푼 문제 목록의 수입니다. 목록을 읽지 못했으면 `listed`가 `null`입니다 |
 | `disconnect` | `{ revoked }`. 받은 것을 지웁니다. `revoked`가 거짓이면 solved.ac에는 알리지 못한 것입니다 |
 
-`reason`은 `key_required`(키 없음), `key_invalid`, `busy`(요청 한도), `unavailable`, `not_connected`, `ended`(연결 만료·해제), `scope`(권한 없음), `invalid_state`(연결 요청 만료) 중 하나이거나 `null`입니다. `sync`가 `ended`나 `scope`를 주면 받은 기록과 토큰은 이미 지워졌습니다.
+`reason`은 `key_required`(키 없음), `key_invalid`, `busy`(요청 한도), `unavailable`, `rejected`(검색 조건을 알아듣지 못함), `not_connected`, `ended`(연결 만료·해제), `scope`(권한 없음), `invalid_state`(연결 요청 만료) 중 하나이거나 `null`입니다. `sync`가 `ended`나 `scope`를 주면 받은 기록과 토큰은 이미 지워졌습니다.
 
 `solved_accounts`, `solved_solves`는 본인 행을 읽기만 할 수 있고, `solved_settings`는 `autoSync`만 고칠 수 있습니다. `solved_tokens`와 `solved_states`는 서비스 역할만 읽습니다.
 

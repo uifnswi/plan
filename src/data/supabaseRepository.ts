@@ -22,6 +22,8 @@ const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sect
 const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
 const problemFields = 'number,solvedId,label,link,title,difficulty,category,url,solvedOn,solvedSynced,level,tags,kind,assignedFor,taskId'
 const solveFields = 'problemId,subId,number,title,label,link,level,solvedOn'
+/** 푼 날짜를 아는 것과, 목록에서만 알아 날짜와 취소 기록이 모두 없는 것. 취소된 풀이는 뺀다. */
+const isSolved = 'solvedOn.not.is.null,clearedAt.is.null'
 const attemptFields = 'id,number,result,triedOn,createdAt'
 const codingFields = 'subjectId,language,currentLevel,useTier,targetLevel,mode,tags,minutes,startTime,levelSetAt'
 const archiveFields = 'id,projectId,subjectId,startedAt,endedAt,recordedAt'
@@ -260,7 +262,7 @@ export const supabaseRepository: PlannerRepository = {
   },
   async listKnownProblems() {
     const rows = await page<{ number: number }>((from, to) => db().from('baekjoon_problems').select('number').order('projectId').order('number').range(from, to))
-    const solved = await page<{ number: number }>((from, to) => db().from('solved_solves').select('number').not('number', 'is', null).not('solvedOn', 'is', null).order('number').range(from, to))
+    const solved = await page<{ number: number }>((from, to) => db().from('solved_solves').select('number').not('number', 'is', null).or(isSolved).order('number').range(from, to))
     return [...rows, ...solved].map((row) => row.number)
   },
   listAttempts: (projectId) => page<ProblemAttempt>((from, to) => db().from('baekjoon_attempts').select(attemptFields).eq('projectId', projectId)
@@ -284,8 +286,8 @@ export const supabaseRepository: PlannerRepository = {
     const [found, own] = [result(account), result(settings)]
     return found && own ? { ...found, ...own } as SolvedAccount : null
   },
-  listExternalSolves: () => page<ExternalSolve>((from, to) => db().from('solved_solves').select(solveFields).not('solvedOn', 'is', null)
-    .order('solvedOn', { ascending: false }).order('problemId').order('subId').range(from, to)),
+  listExternalSolves: () => page<ExternalSolve>((from, to) => db().from('solved_solves').select(solveFields).or(isSolved)
+    .order('solvedOn', { ascending: false, nullsFirst: false }).order('problemId').order('subId').range(from, to)),
   startSolvedConnect: (redirectUri, autoSync) => solvedAc<{ reason: SolvedReason | null; url?: string }>({ action: 'start', redirectUri, autoSync }),
   finishSolvedConnect: (code, state) => solvedAc<{ reason: SolvedReason | null }>({ action: 'finish', code, state }),
   syncSolved: () => solvedAc<SolvedSync>({ action: 'sync' }),

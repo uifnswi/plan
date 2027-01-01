@@ -77,7 +77,7 @@ const tables = {
   baekjoon_attempts: Array.from({ length: 20 }, (_, i) => ({ id: `attempt-${i}`, number: 30_000 + i, result: ['alone', 'hint', 'solution', 'failed'][i % 4], triedOn: day(-(i % 5)), taskId: null, createdAt: `${day(-(i % 5))}T01:00:00Z` })),
   solved_accounts: [{ handle: UNBROKEN.slice(0, 64), tier: 31, tierAt: `${day(-3)}T00:00:00Z`, rating: 3_000, solvedCount: 12_345, tagSolved: { dp: 300 }, syncedAt: `${day(-1)}T01:00:00Z` }],
   solved_settings: [{ autoSync: false, startedOn: day(-20) }],
-  solved_solves: Array.from({ length: 30 }, (_, i) => ({ problemId: 50_000 + i, subId: '', number: 1_000_050_000 + i, title: i % 2 ? LONG : UNBROKEN, label: UNBROKEN.slice(0, 80), link: i % 2 ? 'https://example.com/1' : null, level: i, solvedOn: day(-i) })),
+  solved_solves: Array.from({ length: 30 }, (_, i) => ({ problemId: 50_000 + i, subId: '', number: 1_000_050_000 + i, title: i % 2 ? LONG : UNBROKEN, label: UNBROKEN.slice(0, 80), link: i % 2 ? 'https://example.com/1' : null, level: i, solvedOn: i % 4 ? day(-i) : null })),
   push_subscriptions: [{ daily_time: '08:30:00', weekly: true }],
 }
 async function open(browser, viewport, signedIn = true) {

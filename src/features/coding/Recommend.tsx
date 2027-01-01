@@ -6,7 +6,7 @@ import { Field } from '@/components/Field'
 import { Select } from '@/components/Select'
 import { Sheet } from '@/components/Sheet'
 import { TimePicker } from '@/components/TimePicker'
-import { KINDS, choosePicks, estimateLevel, findSlots, levelName, pickProblem, planProblems, problemName, tierName, typeNames, typeRecords, usesTier, weakTypes, type PlannedProblem, type ProblemChoice } from '@/data/coding'
+import { ANY_TYPE, KINDS, choosePicks, estimateLevel, findSlots, levelName, pickProblem, planProblems, problemName, tierName, typeNames, typeRecords, usesTier, weakTypes, type PlannedProblem, type ProblemChoice } from '@/data/coding'
 import { useActiveProject, useAssignProblems, useFindLinks, useFindProblems, useKnownProblems, useRepeatSource, useToday } from '@/data/hooks'
 import type { BaekjoonProblem, CodingSettings, ProblemAttempt, ProblemPool, ProblemSearch, SolvedAccount } from '@/data/types'
 import { clockTime, dateParts, shortDate } from '@/lib/date'
@@ -36,6 +36,8 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
   const [choices, setChoices] = useState<ProblemChoice[] | null>(null)
   const [notes, setNotes] = useState<string[]>([])
   const [reason, setReason] = useState<ProblemSearch['reason']>(null)
+  /** 찾으려던 문제 수. 0이면 넣을 자리가 없었던 것이다. */
+  const [planned, setPlanned] = useState(0)
   const [busy, setBusy] = useState(false)
   const pools = useRef<ProblemPool[]>([])
   /** 이미 있거나, 이 창에서 보여 줬거나, 바꾼 문제 */
@@ -88,13 +90,24 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
         await load(short.map(nextPage))
         picks = [...picks, ...choosePicks(short, pools.current, [...seen.current, ...picks.map((p) => p.problem.number)])]
       }
+      // 그래도 모자라면 난이도만 맞는 문제에서 고른다. 유형을 직접 고른 사람에게는 다른 유형을 섞지 않는다.
+      const left = plans.filter((plan) => !picks.some((p) => p.date === plan.date && p.startTime === plan.startTime))
+      let widened = 0
+      if (left.length && settings.mode !== 'pick' && !pools.current.some((p) => p.stale)) {
+        await load(left.map(({ query }) => ({ query: { ...query, tag: ANY_TYPE, page: 1 } })))
+        const more = choosePicks(left, pools.current, [...seen.current, ...picks.map((p) => p.problem.number)])
+        widened = more.length
+        picks = [...picks, ...more]
+      }
       for (const p of picks) seen.current.add(p.problem.number)
       picks = await withLinks(picks)
       const lost = plans.length - picks.length
+      setPlanned(plans.length)
       setNotes([
         !slots.length && !missing && '고른 기간에 새로 넣을 문제가 없어요. 이미 하루 목표만큼 배정했거나 쉬는 날이에요.',
         missing > 0 && `빈 시간이 모자라 ${missing}문제는 넣지 못했어요. 시작 시각이나 공부 가능 시간을 바꿔 주세요.`,
         slots.length > LIMIT && `한 번에 ${LIMIT}문제까지 골라요.`,
+        widened > 0 && picks.length > 0 && '고른 유형의 새 문제가 모자라 난이도가 맞는 다른 유형도 넣었어요.',
         lost > 0 && picks.length > 0 && `조건에 맞는 새 문제를 ${lost}개 찾지 못했어요.`,
       ].filter((x): x is string => Boolean(x)))
       setChoices(picks.sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`)))
@@ -115,6 +128,14 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
     } catch { notify('다른 문제를 찾지 못했어요. 다시 시도해 주세요.') }
     finally { setBusy(false) }
   }
+  /** 조회는 됐는데 고를 문제가 없는 까닭 */
+  const emptyWhy = () => {
+    const asked = pools.current.filter((p) => !p.stale)
+    const received = asked.reduce((sum, p) => sum + (p.received ?? p.problems.length), 0)
+    if (!received) return 'solved.ac에 이 난이도와 유형에 맞는 문제가 없었어요.'
+    if (asked.some((p) => p.problems.length) || asked.every((p) => (p.solved ?? 0) >= (p.received ?? 0))) return `찾은 ${received}문제를 모두 이미 풀었거나 등록했어요.`
+    return `찾은 ${received}문제 가운데 한국어 제목이 있고 아직 풀지 않은 문제가 없었어요.`
+  }
   const register = () => assign.mutate(choices!.map(({ problem, kind, date, startTime: at }) => ({
     ...problem, kind, subjectId: subjectId!, date, startTime: at, plannedMinutes: settings.minutes,
     difficulty: levelName(problem.level), category: typeNames(problem.tags).slice(0, 120), scope: `${levelName(problem.level)}, ${settings.language}`,
@@ -124,7 +145,7 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
     <Sheet title="문제 추천" onClose={onClose}>
       {!choices ? (
         <div className="space-y-6">
-          <p>{levelName(level)} 안팎에서 하루 {goal}문제를 골라요.{usesTier(settings, solved) && ` solved.ac 티어(${tierName(solved!.tier)})에 맞췄어요.`}{noWeak && ' 아직 취약 유형을 알 만큼 기록이 없어 자동으로 골라요.'}</p>
+          <p>{levelName(level)} 안팎에서 하루 {goal}문제를 골라요.{usesTier(settings, solved) ? ` solved.ac 티어(${tierName(solved!.tier)})를 기준으로 해요.` : settings.currentLevel ? ` 직접 정한 실력(${levelName(settings.currentLevel)})을 기준으로 해요.` : ''}{noWeak && ' 아직 취약 유형을 알 만큼 기록이 없어 자동으로 골라요.'}</p>
           <Field label="시작하는 날"><DatePicker required min={today} period={project} value={from} onChange={setFrom} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="며칠 치"><Select value={days} onChange={setDays} options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: String(n), label: `${n}일` }))} /></Field>
@@ -145,6 +166,13 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
               {reason && solvedReasons[reason]}{stale.length > 0 && ` 저장해 둔 문제에서 골랐어요. 가장 오래된 것은 ${shortDate(new Intl.DateTimeFormat('sv-SE').format(new Date(stale.map((p) => p.savedAt!).sort()[0]!)))}에 저장했어요.`}
               {reason && !choices.length && !stale.length && ' 저장해 둔 문제도 없어서 추천하지 못했어요. 문제 번호를 알면 직접 등록할 수 있어요.'}
             </p>
+          )}
+          {!choices.length && planned > 0 && (
+            <div>
+              <p className="text-item font-semibold">추천할 문제를 찾지 못했어요</p>
+              {!reason && !stale.length && <p className="mt-2">{emptyWhy()} {settings.mode === 'pick' ? '공부할 유형을 더 고르거나 목표 난이도를 올려 보세요.' : '현재 실력이나 목표 난이도를 올려 보세요.'}</p>}
+              {!reason && stale.length > 0 && <p className="mt-2">저장해 둔 문제는 모두 이미 풀었거나 등록했어요.</p>}
+            </div>
           )}
           {notes.map((note) => <p key={note}>{note}</p>)}
           {choices.length > 0 && <ol className="border-t border-ink">
@@ -167,7 +195,10 @@ export function Recommend({ settings, problems, attempts, solved, onSettings, on
           </ol>}
           <div className="flex flex-wrap gap-2">
             {choices.length > 0 && <Button size="lg" className="grow" disabled={busy || assign.isPending} onClick={register}>{choices.length}문제 일정에 넣기</Button>}
-            <Button size="lg" variant="outline" disabled={assign.isPending} onClick={() => setChoices(null)}>다시 고르기</Button>
+            {!choices.length && planned > 0 && (reason && reason !== 'key_required'
+              ? <Button size="lg" disabled={busy} onClick={() => void recommend()}>{busy ? '고르는 중이에요' : '다시 시도하기'}</Button>
+              : <Button size="lg" onClick={onSettings}>학습 설정 바꾸기</Button>)}
+            <Button size="lg" variant="outline" disabled={busy || assign.isPending} onClick={() => setChoices(null)}>{choices.length || !planned ? '다시 고르기' : '날짜 다시 고르기'}</Button>
           </div>
         </div>
       )}

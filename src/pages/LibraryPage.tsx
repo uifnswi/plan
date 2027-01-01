@@ -52,7 +52,7 @@ export function LibraryPage() {
       </div>
       <StorageWarning />
       {filter === 'coding' && <Suspense fallback={<Loading />}><BaekjoonProblems connected={from?.connected === true} /></Suspense>}
-      {shown.length === 0 && (
+      {shown.length === 0 && (filter !== 'coding' || !subjects.length) && (
         <div className="mt-12 border-t border-ink pt-8">
           <p className="text-heading font-semibold">{filter === 'archived' ? '보관한 과목에는 자료가 없어요' : materials.some((m) => !isArchived(m)) ? '이 종류의 자료가 없어요' : '책장이 비어 있어요'}</p>
           {filter !== 'archived' && <p className="mt-2 mb-5 text-muted">{subjects.length ? '공부할 교재나 강의를 추가해 주세요.' : '자료를 추가하려면 과목이 먼저 있어야 해요.'}</p>}

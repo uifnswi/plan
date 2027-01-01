@@ -16,12 +16,11 @@
 
 ## 코딩테스트 추천과 solved.ac 계정 연결 (#33)
 
-브랜치 `feat/33-problem-recommendation`([PR #34](https://github.com/uifnswi/plan/pull/34))에 구현했다. **운영에는 아직 아무것도 적용하지 않았다.** 마이그레이션 019와 020을 화면보다 먼저 적용해야 한다. 순서와 앱 등록은 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"과 "solved.ac 계정 연결"에 있다.
+브랜치 `feat/33-problem-recommendation`([PR #34](https://github.com/uifnswi/plan/pull/34))에 구현했다. 2027-01-01에 마이그레이션 019와 020, Edge Function `solved-ac`를 운영에 적용했다. 기존 테이블 16개의 내용과 권한은 전후가 같았다. 순서와 앱 등록은 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"과 "solved.ac 계정 연결"에 있다.
 
 - 사용자가 solved.ac 개발자 약관 원문을 확인했고 제4~8조를 지키라고 했다. 공식 API v4와 공식 OAuth만 쓴다.
-- **확인하지 못한 것**: 앱 키가 없어 v4와 OAuth를 실제로 불러 보지 못했다. 공개 명세로 만든 대체 응답으로만 검사했다. 연결하기 전의 풀이가 모두 오는지, 그 날짜가 맞는지는 명세에 없다. Edge Function도 Deno에서 실행해 보지 않았다.
+- **실제로 확인한 것**: OAuth 연결, 티어·레이팅·푼 문제 수, 유형별 푼 수. 이때 v4의 유형 이름표가 예전과 달라 추천이 비고, 활동 기록에 예전 풀이가 없는 것을 찾아 고쳤다.
 - 규칙, 토큰 갱신, 권한, 중복, 해제는 단위 테스트와 내장 DB로, 화면은 예시 데이터와 대체 응답으로 확인했다.
-- **남은 설정**: 앱 등록과 리디렉션 주소, Supabase Secrets 2개, 처리방침의 Google Forms 문의 링크 `VITE_PRIVACY_FORM_URL`.
 - **한계**: solved.ac가 푼 즉시 알려 주지 않아 동기화해야 반영된다. 추천한 뒤 난이도나 유형이 바뀌어도 저장한 값은 그대로다. 사용 언어로 문제를 거르지 않는다. solved.ac에서 먼저 연결을 끊으면 다음 동기화 때 지워진다.
 
 ## 반복 일정의 일괄 수정·삭제 (#30)

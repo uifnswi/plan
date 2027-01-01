@@ -52,6 +52,9 @@ export function BaekjoonProblems({ connected = false }: { connected?: boolean })
   const waiting = problems?.filter((p) => !p.solvedOn && !isToday(p)).sort(byTime) ?? []
   const records = solvedRecords(problems ?? [], solves)
   const todayCount = solvedByDate({ problems: problems ?? [], attempts, solves, startedOn: solved?.startedOn }, today, today).get(today)?.size ?? 0
+  const undated = solves.filter((s) => !s.solvedOn).length
+  /** solved.ac의 푼 문제 목록에는 있지만 날짜를 몰라 푼 날을 채우지 못한 문제 */
+  const listed = new Set(solves.flatMap((s) => (!s.solvedOn && s.number !== null ? [s.number] : [])))
   const recording = open?.kind === 'result' ? problems?.find((p) => p.number === open.number) : undefined
   const editing = open?.kind === 'edit' ? open.problem : undefined
   const color = subjects.find((s) => s.id === settings?.subjectId)?.color
@@ -71,6 +74,7 @@ export function BaekjoonProblems({ connected = false }: { connected?: boolean })
           <p className="text-caption text-muted">{problem.difficulty}{problem.kind && `, ${KINDS[problem.kind].name}`}{!hidden && ` · ${problem.category}`}</p>
           <p className="text-caption text-muted">{[
             problem.solvedOn && `${dated(problem.solvedOn)} 해결${problem.solvedSynced ? '(solved.ac)' : ''}`,
+            !problem.solvedOn && listed.has(problem.number) && 'solved.ac에서 해결, 푼 날짜 모름',
             last && RESULTS[last.result].name, task && `${shortDate(task.date)} ${clockTime(task.startTime)} 일정`, studied >= 60 && `${duration(studied / 60)} 공부`,
             problem.solvedSynced && task && !task.done && '결과를 적으면 일정을 끝내요', task?.done && !last && '어떻게 풀었는지 적어 주세요',
           ].filter(Boolean).join(', ')}</p>
@@ -97,7 +101,7 @@ export function BaekjoonProblems({ connected = false }: { connected?: boolean })
       {ready && active && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="min-w-0 text-muted">{settings
-            ? `${settings.language}, 지금 ${levelName(Math.round(estimateLevel(settings, problems, attempts, solved)))} 정도에서 목표 ${levelName(settings.targetLevel)}까지${usesTier(settings, solved) ? `. solved.ac 티어(${tierName(solved!.tier)})에서 시작해요` : ''}`
+            ? `${settings.language}, 직접 정한 실력 ${settings.currentLevel ? levelName(settings.currentLevel) : '잘 모르겠어요'}, 목표 ${levelName(settings.targetLevel)}. ${usesTier(settings, solved) ? `solved.ac 티어(${tierName(solved!.tier)})를 기준으로` : '직접 정한 실력을 기준으로'} 지금 ${levelName(Math.round(estimateLevel(settings, problems, attempts, solved)))} 안팎을 추천해요.`
             : '실력과 목표를 정하면 맞는 문제를 골라 일정에 넣어 드려요. 유형을 몰라도 괜찮아요.'}</p>
           <Button variant="quiet" className="-mx-3 !px-3" onClick={() => setOpen({ kind: 'settings' })}>{settings ? '학습 설정 바꾸기' : '학습 설정'}</Button>
         </div>
@@ -118,14 +122,17 @@ export function BaekjoonProblems({ connected = false }: { connected?: boolean })
         )}
         <section aria-labelledby="solved-records" className="mt-10">
           <h3 id="solved-records" className="border-b border-ink pb-3 text-item font-semibold">전체 풀이 기록{records.length > 0 && ` ${records.length}문제`}</h3>
-          {!records.length && <p className="mt-3 text-muted">아직 푼 문제가 없어요.</p>}
+          {!records.length && <p className="mt-3 text-muted">{solved?.solvedCount
+            ? `solved.ac에서 ${solved.solvedCount.toLocaleString('ko-KR')}문제를 풀었지만 아직 기록을 받지 못했어요. 위의 지금 동기화를 눌러 주세요.`
+            : '아직 푼 문제가 없어요.'}</p>}
+          {undated > 0 && <p className="mt-3 text-caption text-muted">{undated.toLocaleString('ko-KR')}문제는 solved.ac가 푼 날짜를 알려 주지 않아 날짜 없이 보여 드려요. 추천에서는 빼고, 날마다 센 목표에는 넣지 않아요.</p>}
           <ul>
             {records.slice(0, shown).map(({ key, solvedOn, problem, external }) => (problem ? row(problem, true) : external && (
               <li key={key} className="border-b border-line py-3">
                 {external.link ?? !external.label
                   ? <a href={external.link ?? `https://www.acmicpc.net/problem/${external.number}`} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4 [overflow-wrap:anywhere]">{problemName(external)} {external.title}</a>
                   : <p className="font-semibold [overflow-wrap:anywhere]">{problemName(external)} {external.title}</p>}
-                <p className="text-caption text-muted">{external.level ? levelName(Math.min(external.level, 30)) : '난이도 없음'}, {dated(solvedOn)} 해결(solved.ac)</p>
+                <p className="text-caption text-muted">{external.level ? levelName(Math.min(external.level, 30)) : '난이도 없음'}, {solvedOn ? `${dated(solvedOn)} 해결` : '푼 날짜 모름'}(solved.ac)</p>
               </li>
             )))}
           </ul>

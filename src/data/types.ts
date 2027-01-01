@@ -179,11 +179,13 @@ export interface ExternalSolve {
   label: string | null
   link: string | null
   level: number
-  solvedOn: string
+  /** solved.ac가 푼 날짜를 주지 않았으면 null */
+  solvedOn: string | null
 }
 /** not_connected부터는 계정 연결에서만 나온다. ended는 연결이 끝나 지워졌다는 뜻이다. */
 export type SolvedReason = NonNullable<ProblemSearch['reason']> | 'not_connected' | 'ended' | 'scope' | 'invalid_state'
-export interface SolvedSync { reason: SolvedReason | null; more?: boolean; completed?: number }
+/** events는 날짜가 있는 풀이 기록의 수, listed는 푼 문제 목록의 수. 목록을 읽지 못했으면 null */
+export interface SolvedSync { reason: SolvedReason | null; more?: boolean; completed?: number; events?: number; listed?: number | null }
 export interface ProblemLink { solvedId: number; label: string; link: string }
 /** 복습, 적정, 도전 */
 export type ProblemKind = 'review' | 'fit' | 'stretch'
@@ -222,11 +224,14 @@ export interface ProblemPool extends ProblemQuery {
   /** 지금 조회하지 못해 전에 저장한 문제를 준다. */
   stale: boolean
   savedAt: string | null
+  /** 이번에 받은 문제 수와 그중 이미 푼 문제 수 */
+  received?: number
+  solved?: number
 }
 export interface ProblemSearch {
   pools: ProblemPool[]
   /** 조회하지 못한 이유. 모두 조회했으면 null */
-  reason: 'key_required' | 'key_invalid' | 'busy' | 'unavailable' | null
+  reason: 'key_required' | 'key_invalid' | 'busy' | 'unavailable' | 'rejected' | null
 }
 /** 일정과 함께 저장할 문제 */
 export interface ProblemAssignment extends FoundProblem {

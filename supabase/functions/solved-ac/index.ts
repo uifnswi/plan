@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { AccountError, accessToken, authorizeUrl, randomText, readIdentity, readRedirect, readTokens, reasonOf, seal, sha256, STATE_MS, syncAccount, unseal, type Account, type Answer, type Api, type TokenStore } from './account.ts'
-import { findPools, readLink, readQueries, SolvedError, type ProblemLink, type Saved } from './solved.ts'
+import { findPools, readLink, readQueries, readTags, SolvedError, tagBook, type ProblemLink, type Saved, type Tag } from './solved.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -10,6 +10,8 @@ const cors = {
 }
 const json = (data: object, status = 200) => Response.json(data, { status, headers: cors })
 const ORIGIN = 'https://solved.ac'
+/** 유형 목록은 드물게 바뀌므로 하루 동안 다시 묻지 않는다. */
+const TAGS = 'solved4:tags'
 
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
@@ -70,6 +72,15 @@ Deno.serve(async (request) => {
   }
   const revoke = async (value: string) => (await send('/api/v4/oauth/revoke', { method: 'POST', body: new URLSearchParams({ token: value }) })).status === 200
   const forget = async () => { ok(await admin.rpc('forget_solved_account', { account: user.id })) }
+  const book = async () => {
+    const saved = ok(await mine('catalog_cache', 'value,refreshed_at').eq('key', TAGS).maybeSingle()) as { value: { tags: Tag[] }; refreshed_at: string } | null
+    if (saved && Date.now() - Date.parse(saved.refreshed_at) < 86_400_000) return tagBook(saved.value.tags)
+    const answer = configured ? await send('/api/v4/tags').catch(() => null) : null
+    const tags = answer?.status === 200 ? readTags(answer.body) : []
+    if (!tags.length) return tagBook(saved?.value.tags ?? null)
+    await admin.from('catalog_cache').upsert({ owner: user.id, key: TAGS, value: { tags }, refreshed_at: new Date().toISOString() })
+    return tagBook(tags)
+  }
   const account = async () => ok(await mine('solved_accounts', 'solvedId,syncedAt,cursor,tier,tierAt').maybeSingle()) as Account | null
 
   try {
@@ -83,7 +94,8 @@ Deno.serve(async (request) => {
       return json(await findPools(queries, {
         configured, now: Date.now(), take: api.take,
         saved: async (keys) => (await cache().in('key', keys)).data as Saved[] | null ?? [],
-        allSaved: async () => (await cache().like('key', 'solved4:%').order('refreshed_at', { ascending: false }).limit(200)).data as Saved[] | null ?? [],
+        allSaved: async () => (await cache().like('key', 'solved4:%').neq('key', TAGS).order('refreshed_at', { ascending: false }).limit(200)).data as Saved[] | null ?? [],
+        book: () => book().catch(() => tagBook(null)),
         async search(url) {
           const { status, body: found } = await send(url.href, access ? { headers: { Authorization: `Bearer ${access}` } } : {})
           if (status === 200) return found
@@ -151,6 +163,17 @@ Deno.serve(async (request) => {
         account,
         apply: async (events) => ok(await admin.rpc('apply_solved_events', { account: user.id, events })) as number,
         update: async (patch) => { ok(await admin.from('solved_accounts').update(patch).eq('owner', user.id)) },
+        book,
+        async list(solves, complete) {
+          for (let i = 0; i < solves.length; i += 200) {
+            ok(await admin.from('solved_solves').upsert(solves.slice(i, i + 200).map((s) => ({ owner: user.id, ...s })), { onConflict: 'owner,problemId,subId', ignoreDuplicates: true }))
+          }
+          if (!complete) return
+          // 푼 날짜도 취소 기록도 없는 줄이 목록에서만 온 것이다. 이제 목록에 없으면 지운다.
+          const now = new Set(solves.map((s) => `${s.problemId}/${s.subId}`))
+          const saved = ok(await mine('solved_solves', 'problemId,subId').is('solvedAt', null).is('clearedAt', null).limit(1000)) as unknown as { problemId: number; subId: string }[]
+          for (const s of saved) if (!now.has(`${s.problemId}/${s.subId}`)) ok(await admin.from('solved_solves').delete().eq('owner', user.id).eq('problemId', s.problemId).eq('subId', s.subId))
+        },
         unlinked: async (limit) => (ok(await mine('solved_solves', 'problemId').gte('number', 1_000_000_000).is('link', null).limit(limit)) as unknown as { problemId: number }[]).map((row) => row.problemId),
         link: async ({ solvedId, label, link }) => { ok(await admin.from('solved_solves').update({ label, link }).eq('owner', user.id).eq('problemId', solvedId).eq('subId', '')) },
       })

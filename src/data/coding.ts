@@ -25,6 +25,8 @@ export const levelOf = (problem: Pick<BaekjoonProblem, 'level' | 'difficulty'>) 
 
 export const LANGUAGES = ['Python', 'Java', 'C++', 'C', 'JavaScript', 'Kotlin', 'Swift', 'Go', 'Rust', 'C#']
 export const DEFAULT_LEVEL = 4
+/** 유형을 가리지 않고 난이도만으로 찾는 조건. Edge Function의 ANY와 같다. */
+export const ANY_TYPE = 'any'
 
 /** 추천에 쓰는 유형. from은 이 유형을 처음 만나기 좋은 난이도다. */
 export const TYPES: { key: string; name: string; from: number; about: string }[] = [
@@ -258,14 +260,15 @@ export function solvedByDate({ problems, attempts = [], solves = [], startedOn }
   return days
 }
 
-export interface SolvedRecord { key: string; solvedOn: string; problem?: BaekjoonProblem; external?: ExternalSolve }
-/** 전체 풀이 기록. 앱에 있는 문제는 앱의 기록을 쓰고, 나머지는 solved.ac에서 불러온 것이다. 최근에 푼 것부터 */
+export interface SolvedRecord { key: string; /** solved.ac가 날짜를 주지 않았으면 null */ solvedOn: string | null; problem?: BaekjoonProblem; external?: ExternalSolve }
+/** 전체 풀이 기록. 앱에 있는 문제는 앱의 기록을 쓰고, 나머지는 solved.ac에서 불러온 것이다. 최근에 푼 것부터, 날짜를 모르는 것은 어려운 것부터 */
 export function solvedRecords(problems: BaekjoonProblem[], solves: ExternalSolve[]): SolvedRecord[] {
   const own = new Set(problems.filter((p) => p.solvedOn).map((p) => p.number))
+  const level = (r: SolvedRecord) => (r.solvedOn ? 0 : r.external?.level ?? 0)
   return [
-    ...problems.flatMap((problem) => (problem.solvedOn ? [{ key: String(problem.number), solvedOn: problem.solvedOn, problem }] : [])),
-    ...solves.flatMap((external) => (external.number !== null && own.has(external.number) ? [] : [{ key: `solved-${external.problemId}-${external.subId}`, solvedOn: external.solvedOn, external }])),
-  ].sort((a, b) => b.solvedOn.localeCompare(a.solvedOn) || a.key.localeCompare(b.key))
+    ...problems.flatMap((problem): SolvedRecord[] => (problem.solvedOn ? [{ key: String(problem.number), solvedOn: problem.solvedOn, problem }] : [])),
+    ...solves.flatMap((external): SolvedRecord[] => (external.number !== null && own.has(external.number) ? [] : [{ key: `solved-${external.problemId}-${external.subId}`, solvedOn: external.solvedOn, external }])),
+  ].sort((a, b) => (b.solvedOn ?? '').localeCompare(a.solvedOn ?? '') || level(b) - level(a) || a.key.localeCompare(b.key))
 }
 
 /** 기간 안의 풀이와 하루 목표를 채운 날. 하루 목표는 지난 값을 저장하지 않아 지금 목표로 센다. */
