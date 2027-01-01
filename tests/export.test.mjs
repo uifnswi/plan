@@ -29,6 +29,10 @@ const source = {
     { id: 'c', taskId: 'timed', kind: 'study', startedAt: at(9, 10), endedAt: at(9, 11), creditedSeconds: 100 },
     { id: 'd', taskId: 'open', kind: 'study', startedAt: at(10, 0), endedAt: null, creditedSeconds: null },
   ],
+  kept: [{
+    ...task, id: 'deleted', title: '지운 공부', date: '2027-01-05', studiedSeconds: 90, deletedAt: at(12, 0),
+    sessions: [{ id: 'e', kind: 'study', startedAt: new Date(2027, 0, 5, 9, 0).toISOString(), endedAt: new Date(2027, 0, 5, 9, 1).toISOString(), creditedSeconds: null }],
+  }],
   settings: { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [0], restDates: [] },
 }
 
@@ -40,6 +44,7 @@ test('the JSON export keeps study data and progress without account or secret va
   assert.equal(data.materials[0].content.storedOn, 'server')
   assert.equal(data.materials[1].content.url, 'https://a.test/watch?list=PL1')
   assert.equal(data.timerSessions.length, 4)
+  assert.equal(data.deletedTaskRecords[0].sessions.length, 1)
   assert.equal(data.baekjoonProblems.length, 1)
   assert.deepEqual(data.settings.restWeekdays, [0])
   const text = JSON.stringify(data)
@@ -66,7 +71,9 @@ test('study records add up to the time on each schedule', () => {
   const rows = studyCsv(source).trim().split('\r\n').slice(1).map((line) => line.split(','))
   assert.deepEqual(rows.map((r) => [r[0], r[1], r[5]]), [
     ['구간 없는 타이머', '2027-01-02', '300'], ['타이머', '2027-01-02', '300'], ['휴식', '2027-01-02', '300'], ['타이머', '2027-01-02', '100'], ['직접 입력', '2027-01-03', '60'],
+    ['구간 없는 타이머', '2027-01-05', '30'], ['타이머', '2027-01-05', '60'],
   ])
+  assert.deepEqual(rows.map((r) => r.at(-1)), ['', '', '', '', '', '지운 일정', '지운 일정'])
   const studied = rows.filter((r) => r[0] !== '휴식').reduce((sum, r) => sum + Number(r[5]), 0)
-  assert.equal(studied, 760)
+  assert.equal(studied, 850)
 })

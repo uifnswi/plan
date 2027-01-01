@@ -44,6 +44,11 @@ export function useTodayTasks() {
   const today = useToday()
   return useTasks(today, today)
 }
+/** 지운 일정에 남은 공부 기록. 읽는 동안에는 빈 목록이다. */
+export function useKeptRecords() {
+  const project = useActiveProject()
+  return useQuery(read(['kept-records', project.id], () => repository.listKeptRecords(project.id))).data ?? []
+}
 export const useFixedEvents = (from: string, to: string) =>
   useSuspenseQuery(read(['fixed-events', from, to], () => repository.listFixedEvents(from, to))).data
 
@@ -99,7 +104,7 @@ function useTaskMutation<V extends { id: string }>(
     onSuccess: (_result, v) => {
       // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
       if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
-      void client.invalidateQueries({ queryKey: ['report'] })
+      for (const key of ['report', 'kept-records', 'running-timer']) void client.invalidateQueries({ queryKey: [key] })
       void client.invalidateQueries({ queryKey: ['subjects'] })
       void client.invalidateQueries({ queryKey: ['materials'] })
     },

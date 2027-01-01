@@ -8,6 +8,7 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 | `projects`, `subjects`, `materials`, `study_tasks`, `personal_events` | 인증된 본인 범위에서 CRUD. 프로젝트 삭제는 RPC 사용 |
 | `planner_settings` | 본인 계정의 현재 프로젝트와 휴식일, 알림 선택 조회 및 부분 저장 |
 | `study_sessions`, `plan_revisions` | 본인 기록 조회. 서버 RPC에서 작성 |
+| `deleted_task_records` | 본인 기록 조회. 공부 시간이나 타이머 기록이 있는 `study_tasks`를 지우면 DB 트리거가 작성. 과목이나 프로젝트를 지우면 함께 삭제 |
 | `baekjoon_problems` | 본인 프로젝트의 번호별 CRUD. 공식 링크는 번호에서 생성 |
 | `push_subscriptions` | 본인 브라우저 구독과 현지 시간대, 지정 시간, 주간 안내 설정 |
 | `study-materials` | 비공개 Storage. 경로 `{user-id}/{material-id}/{uuid}`, PDF 및 지원 이미지 최대 50 MiB. 파일을 바꾸면 새 경로를 쓴다. `path`가 없는 이전 자료는 `{user-id}/{material-id}`에 있다 |

@@ -1,8 +1,8 @@
-import { Trash2 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field, TextInput } from '@/components/Field'
 import { Select } from '@/components/Select'
 import { Sheet } from '@/components/Sheet'
@@ -14,7 +14,7 @@ import { doneIds, sectionChoices } from '@/data/progress'
 import type { StudyTask, TaskSlot } from '@/data/types'
 import { importStudyPlan } from '@/data/supabaseRepository'
 import { usePdfPages } from '@/features/library/usePdfPages'
-import { useTimer } from '@/features/timer/TimerProvider'
+import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { TimerRecords } from '@/features/timer/TimerRecords'
 import { StudyLog } from '@/features/today/StudyLog'
 import { dateRange, duration, shortDate, daysBetween } from '@/lib/date'
@@ -88,6 +88,17 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
     timer.setDone(t.id, !t.done)
     onClose()
   }
+  const studied = useStudiedSeconds(task ?? null)
+  const timing = timer.hasRunningSession && timer.task?.id === task?.id
+  const linked = task?.sectionId ? materials.find((m) => m.id === task.materialId)?.sections.find((s) => s.id === task.sectionId) : undefined
+  const erase = () => {
+    if (!task) return
+    // 계정 모드에서는 서버가 재던 구간까지 남기고, 예시 모드에서는 먼저 멈춰야 시간이 남는다.
+    if (timing && import.meta.env.VITE_DATA_SOURCE !== 'supabase') timer.pause()
+    // 목록에서 바로 사라져 이 창도 닫히므로, 저장 결과는 창과 상관없이 알린다.
+    remove.mutateAsync({ id: task.id }).then(() => notify('일정을 삭제했어요'), () => {})
+    onClose()
+  }
   if (task && logging) return <StudyLog key="log" task={task} onClose={onClose} />
 
   return (
@@ -151,9 +162,12 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
           {task && <Button variant="outline" size="lg" onClick={() => toggleDone(task)}>{task.done ? '완료 취소' : '완료'}</Button>}
         </div>
         {task && (
-          <Button variant="quiet" className="-ml-3 !text-danger" onClick={() => { remove.mutate({ id: task.id }); notify('일정을 삭제했어요'); onClose() }}>
-            <Trash2 size={18} />일정 삭제
-          </Button>
+          <DeleteButton label="일정 삭제" pending={remove.isPending} onDelete={erase}
+            warning={[
+              `${shortDate(task.date)} ${task.title} 일정을 삭제할까요?`,
+              (studied > 0 || timing) && `${studied >= 60 ? `공부한 ${duration(studied / 60)}과` : '공부한 시간과'} 타이머 기록은 리포트에 남아요.`,
+              task.done && linked && !linked.done && `이 일정으로 완료한 단원(${linked.title})은 미완료로 돌아가요.`,
+            ].filter(Boolean).join(' ')} />
         )}
       </form>
     </Sheet>

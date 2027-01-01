@@ -44,6 +44,7 @@ export const httpRepository: PlannerRepository = {
   createTask: (input) => send('POST', '/tasks', input),
   updateTask: (t, patch) => send('PATCH', `/tasks/${id(t)}`, patch),
   deleteTask: (t) => send('DELETE', `/tasks/${id(t)}`),
+  listKeptRecords: (p) => request(`/projects/${id(p)}/kept-records`),
   addStudyTime: (t, seconds) => send('POST', `/tasks/${id(t)}/study-time`, { seconds }),
   listFixedEvents: (from, to) => request(`/fixed-events${query({ from, to })}`),
   createFixedEvent: (input, repeatUntil) => send('POST', '/fixed-events', { ...input, repeatUntil }),

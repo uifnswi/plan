@@ -1,6 +1,6 @@
 /** 내보낼 파일의 내용과 규칙. 화면과 저장소가 함께 쓴다. 적어 둔 항목만 넣고, 계정과 인증 정보는 넣지 않는다. */
 import { doneIds, progressOf } from './progress.ts'
-import type { BaekjoonProblem, FixedEvent, Material, MaterialContent, Project, Settings, StudyTask, Subject } from './types'
+import type { BaekjoonProblem, FixedEvent, KeptRecord, Material, MaterialContent, Project, Settings, StudyTask, Subject } from './types'
 
 export interface ExportSession {
   id: string
@@ -23,6 +23,8 @@ export interface ExportSource {
   materials: Omit<Material, 'completedByTask'>[]
   problems: (BaekjoonProblem & { projectId: string })[]
   sessions: ExportSession[]
+  /** 지운 일정에 남은 공부 기록 */
+  kept: KeptRecord[]
   settings: Settings
 }
 
@@ -48,7 +50,7 @@ function exportContent(content: MaterialContent | null) {
 }
 
 export function buildExport(source: ExportSource, exportedAt: string) {
-  const { currentProjectId, projects, subjects, tasks, fixedEvents, materials, problems, sessions, settings } = source
+  const { currentProjectId, projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, settings } = source
   return {
     format: 'study-planner-export',
     version: 1,
@@ -71,6 +73,7 @@ export function buildExport(source: ExportSource, exportedAt: string) {
     }),
     baekjoonProblems: problems,
     timerSessions: sessions,
+    deletedTaskRecords: kept,
     settings: { currentProjectId, notifications: settings.notifications, restWeekdays: settings.restWeekdays, restDates: settings.restDates },
   }
 }
@@ -117,27 +120,31 @@ const local = (at: string) => {
   return [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`]
 }
 
-/** 타이머로 잰 구간과 직접 적은 시간. 휴식을 빼고 더하면 일정에 쌓인 공부 시간과 같다. */
+/** 타이머로 잰 구간과 직접 적은 시간. 휴식을 빼고 더하면 일정에 쌓인 공부 시간과 같다. 지운 일정의 기록도 넣는다. */
 export function studyCsv(source: ExportSource) {
   const nameOf = names(source)
-  const task = new Map(source.tasks.map((t) => [t.id, t]))
+  const tasks = [...source.tasks, ...source.kept]
+  const sessions = [...source.sessions, ...source.kept.flatMap((k) => k.sessions.map((s) => ({ ...s, taskId: k.id })))]
+  const deleted = new Set(source.kept.map((k) => k.id))
+  const task = new Map(tasks.map((t) => [t.id, t]))
+  const about = (t: (typeof tasks)[number]) => [...nameOf(t.subjectId), t.title, t.scope, deleted.has(t.id) ? '지운 일정' : '']
   const recorded = new Map<string, number>()
   const rows: Cell[][] = []
-  for (const s of source.sessions) {
+  for (const s of sessions) {
     const t = task.get(s.taskId)
     if (!t || !s.endedAt) continue
     const seconds = s.creditedSeconds ?? Math.max(0, Math.floor((Date.parse(s.endedAt) - Date.parse(s.startedAt)) / 1000))
     if (s.kind === 'study') recorded.set(t.id, (recorded.get(t.id) ?? 0) + seconds)
     const [day, from] = local(s.startedAt)
     const [endDay, to] = local(s.endedAt)
-    rows.push([s.kind === 'study' ? '타이머' : '휴식', day, from, endDay, to, seconds, ...nameOf(t.subjectId), t.title, t.scope])
+    rows.push([s.kind === 'study' ? '타이머' : '휴식', day, from, endDay, to, seconds, ...about(t)])
   }
-  for (const t of source.tasks) {
+  for (const t of tasks) {
     const rest = t.studiedSeconds - (recorded.get(t.id) ?? 0)
     // 구간을 저장하기 전에 잰 시간은 합계만 남아 있다.
-    if (rest > 0) rows.push(['구간 없는 타이머', t.date, '', '', '', rest, ...nameOf(t.subjectId), t.title, t.scope])
-    if (t.loggedSeconds > 0) rows.push(['직접 입력', t.doneOn, '', '', '', t.loggedSeconds, ...nameOf(t.subjectId), t.title, t.scope])
+    if (rest > 0) rows.push(['구간 없는 타이머', t.date, '', '', '', rest, ...about(t)])
+    if (t.loggedSeconds > 0) rows.push(['직접 입력', t.doneOn, '', '', '', t.loggedSeconds, ...about(t)])
   }
   rows.sort((a, b) => `${a[1]} ${a[2]}`.localeCompare(`${b[1]} ${b[2]}`))
-  return toCsv([['종류', '날짜', '시작', '끝난 날짜', '끝', '시간(초)', '프로젝트', '과목', '일정', '범위'], ...rows])
+  return toCsv([['종류', '날짜', '시작', '끝난 날짜', '끝', '시간(초)', '프로젝트', '과목', '일정', '범위', '비고'], ...rows])
 }
