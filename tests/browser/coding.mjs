@@ -10,8 +10,9 @@ const output = await mkdtemp(join(process.cwd(), '.planner-browser-coding-'))
 const port = Number(process.env.PLANNER_PORT || 4187)
 const servers = []
 let browser
+const form = 'https://docs.google.com/forms/d/e/browser-fixture/viewform'
 async function serve(mode, offset) {
-  Object.assign(process.env, { VITE_DATA_SOURCE: mode, VITE_SUPABASE_URL: 'https://planner-coding-test.supabase.co', VITE_SUPABASE_PUBLISHABLE_KEY: 'browser-fixture' })
+  Object.assign(process.env, { VITE_DATA_SOURCE: mode, VITE_SUPABASE_URL: 'https://planner-coding-test.supabase.co', VITE_SUPABASE_PUBLISHABLE_KEY: 'browser-fixture', VITE_PRIVACY_FORM_URL: mode === 'supabase' ? form : 'someone@example.com' })
   const outDir = join(output, mode)
   await build({ logLevel: 'error', build: { outDir } })
   servers.push(await preview({ logLevel: 'error', build: { outDir }, preview: { host: '127.0.0.1', port: port + offset, strictPort: true } }))
@@ -379,7 +380,7 @@ async function connection(origin, width) {
 }
 
 /** 처리방침은 로그인하지 않아도 열린다. */
-async function privacy(origin) {
+async function privacy(origin, without) {
   for (const width of [390, 820, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
     page.setDefaultTimeout(8_000)
@@ -388,7 +389,16 @@ async function privacy(origin) {
     await page.getByRole('heading', { name: '개인정보 처리방침' }).waitFor()
     await page.goto(`${origin}/privacy`)
     await page.getByRole('heading', { name: 'solved.ac 계정을 연결하면' }).waitFor()
+    const link = page.getByRole('link', { name: '문의 양식 열기' })
+    assert.equal(await link.getAttribute('href'), form)
     await tools(page, width).shot('privacy')
+    await link.scrollIntoViewIfNeeded()
+    await tools(page, width).shot('privacy-contact')
+    // 이메일을 잘못 넣어도 공개하지 않는다.
+    await page.goto(`${without}/privacy`)
+    await page.getByText('문의 양식을 아직 등록하지 않았어요.').waitFor()
+    assert.equal(await link.count(), 0)
+    assert.equal((await page.content()).includes('someone@example.com'), false)
     await page.close()
   }
 }
@@ -397,7 +407,7 @@ try {
   const mock = await serve('mock', 0)
   const server = await serve('supabase', 1)
   browser = await chromium.launch({ channel: process.env.PLANNER_CHROME_CHANNEL || 'chrome', headless: true })
-  const done = await Promise.allSettled([...[390, 820, 1440].map((width) => example(mock, width)), account(server), ...[390, 820, 1440].map((width) => connection(server, width)), privacy(server)])
+  const done = await Promise.allSettled([...[390, 820, 1440].map((width) => example(mock, width)), account(server), ...[390, 820, 1440].map((width) => connection(server, width)), privacy(server, mock)])
   for (const result of done) if (result.status === 'rejected') throw result.reason
   console.log('ok   recommendation, replacement, hidden types, results and saved problems (390, 820, 1440px)')
   console.log('ok   solved.ac connect, sync, outside solves, disconnect and public privacy page (fixture API)')

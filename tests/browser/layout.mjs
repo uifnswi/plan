@@ -10,6 +10,7 @@ process.env.VITE_DATA_SOURCE = 'supabase'
 process.env.VITE_SUPABASE_URL = `https://${ref}.supabase.co`
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'browser-fixture'
 process.env.VITE_PUSH_VAPID_PUBLIC_KEY = 'browser-fixture'
+process.env.VITE_PRIVACY_FORM_URL = 'https://docs.google.com/forms/d/e/browser-fixture/viewform'
 const shots = process.env.PLANNER_SCREENSHOTS
 if (shots) await mkdir(shots, { recursive: true })
 

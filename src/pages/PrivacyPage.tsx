@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { routes } from '@/app/routes'
+import { ButtonLink } from '@/components/Button'
+import { contactForm } from '@/lib/contact'
 
 /** 처리방침을 바꾸면 이 날짜와 지난 내용을 함께 고친다. */
 const EFFECTIVE = '2027년 1월 1일'
-const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim()
+const form = contactForm(import.meta.env.VITE_PRIVACY_FORM_URL)
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="mt-12">
@@ -35,6 +37,7 @@ export function PrivacyPage() {
           ['올린 파일', '직접 올린 PDF와 이미지. 앱 안에서 자료를 여는 데 써요.'],
           ['알림', '푸시를 켠 기기의 알림 수신 주소와 암호화 키. 공부 알림을 보내는 데 써요.'],
           ['solved.ac', '계정을 연결했을 때만 모아요. 아래에 따로 적었어요.'],
+          ...(form ? [['문의', '문의 양식에 직접 적은 내용. 문의를 확인하고 답하는 데만 써요.'] as [string, string]] : []),
         ]} />
       </Part>
 
@@ -53,7 +56,7 @@ export function PrivacyPage() {
 
       <Part title="보관과 삭제">
         <p>학습 데이터와 파일은 직접 지울 때까지 보관해요. 과목과 프로젝트의 영구 삭제로 그 안의 기록을 함께 지울 수 있어요.</p>
-        <p>계정과 모든 데이터를 지우고 싶으면 아래 연락처로 요청해 주세요. 확인한 뒤 되돌릴 수 없게 지워요.</p>
+        <p>계정과 모든 데이터를 지우고 싶으면 아래 문의 방법으로 요청해 주세요. 확인한 뒤 되돌릴 수 없게 지워요.</p>
       </Part>
 
       <Part title="정보를 처리하는 회사">
@@ -64,7 +67,7 @@ export function PrivacyPage() {
         ]} />
         <p>그 밖의 곳에는 개인정보를 팔거나 넘기지 않아요. 기능을 쓸 때 필요한 곳과 직접 통신하는 경우는 있어요.</p>
         <Rows rows={[
-          ['Google', '로그인, 유튜브 영상 재생과 영상 정보 조회'],
+          ['Google', `로그인, 유튜브 영상 재생과 영상 정보 조회${form ? ', 문의 양식(Google Forms)의 내용 접수와 보관' : ''}`],
           ['교재 조회', '국립중앙도서관과 Open Library에 찾는 책의 제목이나 ISBN을 보내요.'],
           ['푸시 알림', '브라우저를 만든 회사의 알림 서버를 거쳐 전달돼요.'],
           ['solved.ac', '계정을 연결하거나 문제를 추천받을 때 조회를 요청해요.'],
@@ -84,7 +87,12 @@ export function PrivacyPage() {
       </Part>
 
       <Part title="문의">
-        <p>{contact ? <>개인정보와 관련한 문의와 요청은 <span className="font-semibold [overflow-wrap:anywhere]">{contact}</span>로 보내 주세요.</> : '개인정보 담당 연락처를 아직 등록하지 않았어요.'}</p>
+        {form ? (
+          <>
+            <p>개인정보와 관련한 문의와 요청은 Google Forms 문의 양식으로 보내 주세요. 비밀번호 같은 민감한 정보는 적지 마세요.</p>
+            <ButtonLink to={form} variant="outline" target="_blank" rel="noopener noreferrer">문의 양식 열기</ButtonLink>
+          </>
+        ) : <p>문의 양식을 아직 등록하지 않았어요.</p>}
         <p>내용이 바뀌면 적용하는 날짜와 함께 이 화면에 알려요.</p>
       </Part>
 
