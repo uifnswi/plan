@@ -286,9 +286,9 @@ async function run(browser, size) {
     async reader() {
       for (const id of ['pdf', 'playlist', 'video', 'site', 'empty']) {
         await go(`/library/${id}`)
-        if (id === 'pdf') await page.locator('canvas').waitFor().catch(async () => { throw new Error((await page.locator('main').innerText()).slice(0, 300).replaceAll('\n', ' / ')) })
+        if (id === 'pdf') await page.getByRole('img', { name: /쪽$/ }).locator('canvas').waitFor().catch(async () => { throw new Error((await page.locator('main').innerText()).slice(0, 300).replaceAll('\n', ' / ')) })
         await check(`reader ${id}`)
-        if (id === 'pdf') { await button('크게').click(); await button('크게').click(); await page.waitForTimeout(300); await check('reader pdf zoom') }
+        if (id === 'pdf') { await button('크게').click(); await button('크게').click(); await page.waitForTimeout(300); await check('reader pdf zoom'); await button('본문 검색').click(); await page.getByLabel('본문에서 찾을 말').fill(UNBROKEN); await page.getByText(/^글자 정보가 없는 스캔 PDF/).waitFor(); await check('reader pdf search') }
         note(`reader ${id}`, await page.evaluate(() => [...document.querySelectorAll('iframe, canvas')].filter((el) => el.tagName === 'IFRAME' && el.getBoundingClientRect().height > innerHeight).map((el) => `player is taller than the screen: ${Math.round(el.getBoundingClientRect().height)} > ${innerHeight}`)))
       }
     },
