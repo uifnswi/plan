@@ -1,47 +1,52 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { StrictMode, Suspense, type ComponentType } from 'react'
+import { lazy, StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router'
 import { AccountGate } from './app/AccountGate'
 import { ErrorView } from './app/ErrorView'
+import { Loading } from './app/Loading'
+import { loadToday } from './app/loadToday'
 import { routes } from './app/routes'
 import { Shell } from './app/Shell'
 import { Toaster } from './components/Toaster'
 import { TimerProvider } from './features/timer/TimerProvider'
 import { AuthPage } from './pages/AuthPage'
-import { FocusPage } from './pages/FocusPage'
-import { GoalsPage } from './pages/GoalsPage'
-import { LibraryPage } from './pages/LibraryPage'
-import { ManagerPage } from './pages/ManagerPage'
-import { ProjectsPage } from './pages/ProjectsPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { TodayPage } from './pages/TodayPage'
 import './styles/index.css'
 
-/** 캘린더, 차트, PDF 라이브러리는 커서 그 화면을 열 때 받는다. */
-const lazy = (load: () => Promise<ComponentType>) => async () => ({ Component: await load() })
+/** 보호 화면은 인증 확인 후 필요한 경로만 받는다. */
+const page = (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() }))
+const FocusPage = page(() => import('./pages/FocusPage').then((m) => m.FocusPage))
+const GoalsPage = page(() => import('./pages/GoalsPage').then((m) => m.GoalsPage))
+const LibraryPage = page(() => import('./pages/LibraryPage').then((m) => m.LibraryPage))
+const ManagerPage = page(() => import('./pages/ManagerPage').then((m) => m.ManagerPage))
+const ProjectsPage = page(() => import('./pages/ProjectsPage').then((m) => m.ProjectsPage))
+const SettingsPage = page(() => import('./pages/SettingsPage').then((m) => m.SettingsPage))
+const TodayPage = page(() => loadToday().then((m) => m.TodayPage))
+const ReaderPage = page(() => import('./pages/ReaderPage').then((m) => m.ReaderPage))
+const CalendarPage = page(() => import('./pages/CalendarPage').then((m) => m.CalendarPage))
+const ReportPage = page(() => import('./pages/ReportPage').then((m) => m.ReportPage))
 
 const router = createBrowserRouter([
   {
     errorElement: <ErrorView />,
-    hydrateFallbackElement: <p className="p-10 text-muted">불러오는 중이에요</p>,
+    hydrateFallbackElement: <Loading />,
     children: [
       { path: routes.login.path, element: <AuthPage /> },
       // 예전 회원가입 주소
       { path: '/signup', element: <Navigate to={routes.login.path} replace /> },
       {
-        element: <Suspense fallback={<p className="p-10 text-muted">불러오는 중이에요</p>}><AccountGate><TimerProvider><Outlet /></TimerProvider></AccountGate></Suspense>,
+        element: <Suspense fallback={<Loading />}><AccountGate><TimerProvider><Outlet /></TimerProvider></AccountGate></Suspense>,
         children: [
           { path: routes.focus.path, element: <FocusPage /> },
-          { path: routes.reader.path, lazy: lazy(() => import('./pages/ReaderPage').then((m) => m.ReaderPage)) },
+          { path: routes.reader.path, element: <ReaderPage /> },
           {
             element: <Shell />,
             children: [
               { path: routes.today.path, element: <TodayPage /> },
-              { path: routes.calendar.path, lazy: lazy(() => import('./pages/CalendarPage').then((m) => m.CalendarPage)) },
+              { path: routes.calendar.path, element: <CalendarPage /> },
               { path: routes.goals.path, element: <GoalsPage /> },
               { path: routes.library.path, element: <LibraryPage /> },
-              { path: routes.report.path, lazy: lazy(() => import('./pages/ReportPage').then((m) => m.ReportPage)) },
+              { path: routes.report.path, element: <ReportPage /> },
               { path: routes.projects.path, element: <ProjectsPage /> },
               { path: routes.manager.path, element: <ManagerPage /> },
               { path: routes.settings.path, element: <SettingsPage /> },

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { readerPath } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
-import { useMaterials } from '@/data/hooks'
+import { useTaskMaterials } from '@/data/hooks'
 import type { Material, StudyTask, Subject } from '@/data/types'
 import { canRead } from '@/features/library/content'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
@@ -12,7 +12,7 @@ import { duration } from '@/lib/date'
 import { StudyLog } from './StudyLog'
 
 export function TaskList({ tasks, subjectOf }: { tasks: StudyTask[]; subjectOf: (id: string) => Subject }) {
-  const materials = useMaterials()
+  const materials = useTaskMaterials(tasks.some((task) => Boolean(task.materialId)))
   return (
     <ol>
       {tasks.map((t) => <TaskRow key={t.id} task={t} subject={subjectOf(t.subjectId)} material={materials.find((m) => m.id === t.materialId)} />)}

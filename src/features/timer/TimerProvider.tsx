@@ -1,6 +1,6 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useAddStudyTime, useSetTaskDone, useTodayTasks } from '@/data/hooks'
+import { useAddStudyTime, useSetTaskDone, useTimerTasks, useTodayTasks } from '@/data/hooks'
 import { controlTimer, getRunningTimer } from '@/data/supabaseRepository'
 import type { StudyTask } from '@/data/types'
 import { notify } from '@/lib/notify'
@@ -29,7 +29,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
 }
 
 function ServerTimerProvider({ children }: { children: ReactNode }) {
-  const tasks = useTodayTasks()
+  const { tasks, ready } = useTimerTasks()
   const client = useQueryClient()
   const queryKey = ['running-timer']
   const running = useQuery({ queryKey, queryFn: getRunningTimer, refetchInterval: 15_000 })
@@ -69,13 +69,21 @@ function ServerTimerProvider({ children }: { children: ReactNode }) {
   }
   const setDone = (id: string, done: boolean) => {
     if (command.isPending) return
-    if (id === activeId) command.mutate({ action: 'pause', taskId: id }, { onSuccess: () => saveDone({ id, done }) })
-    else saveDone({ id, done })
+    const complete = (runningId?: string) => {
+      if (id === runningId) command.mutate({ action: 'pause', taskId: id }, { onSuccess: () => saveDone({ id, done }) })
+      else saveDone({ id, done })
+    }
+    if (running.isPending && navigator.onLine) {
+      void client.fetchQuery({ queryKey, queryFn: getRunningTimer }).then(
+        (session) => complete(session?.taskId),
+        () => notify('실행 중인 타이머를 확인하지 못했어요. 다시 시도해 주세요.'),
+      )
+    } else complete(activeId)
   }
 
   return (
     <TimerContext value={{ task, startedAt, hasRunningSession: Boolean(activeId), isBreak, startBreak, select, start, pause, setDone }}>
-      <ReplanOnVisit />
+      {ready && <ReplanOnVisit />}
       {children}
     </TimerContext>
   )

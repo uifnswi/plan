@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useLocation } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
@@ -7,12 +7,13 @@ import { FilterTabs } from '@/components/FilterTabs'
 import { useMaterials, useSubjects } from '@/data/hooks'
 import type { Material } from '@/data/types'
 import { MaterialDetail } from '@/features/library/MaterialDetail'
-import { MaterialEditor } from '@/features/library/MaterialEditor'
+import { Loading } from '@/app/Loading'
 import { StorageWarning } from '@/features/library/StorageStatus'
 import { Spine } from '@/features/library/Spine'
 import { BaekjoonProblems } from '@/features/library/BaekjoonProblems'
 
 type Filter = 'all' | 'book' | 'video' | 'coding' | 'custom' | 'archived'
+const MaterialEditor = lazy(() => import('@/features/library/MaterialEditor').then((m) => ({ default: m.MaterialEditor })))
 const groups: Record<Filter, { label: string; kinds: Material['kind'][] }> = {
   all: { label: '전체', kinds: ['textbook', 'workbook', 'youtube', 'course', 'coding', 'custom'] },
   book: { label: '교재와 문제집', kinds: ['textbook', 'workbook'] },
@@ -77,7 +78,7 @@ export function LibraryPage() {
       </div>
       <p className="mt-3 text-caption text-muted">검은 책갈피가 내려온 만큼 공부했어요.</p></>}
       {selected && <div className="mt-14 md:mt-20"><MaterialDetail material={selected} subject={byId(selected.subjectId)} onEdit={() => setEditing(selected)} /></div>}
-      {editing && <MaterialEditor material={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(m) => { setFilter(isArchived(m) ? 'archived' : 'all'); setSelectedId(m.id) }} />}
+      {editing && <Suspense fallback={<Loading />}><MaterialEditor material={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(m) => { setFilter(isArchived(m) ? 'archived' : 'all'); setSelectedId(m.id) }} /></Suspense>}
     </div>
   )
 }

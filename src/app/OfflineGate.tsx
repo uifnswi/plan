@@ -5,6 +5,7 @@ import { clearOtherCaches } from '@/data/localFiles'
 import { syncPlaces } from '@/data/places'
 import { supabaseRepository, syncTaskCompletion } from '@/data/supabaseRepository'
 import { notify } from '@/lib/notify'
+import { Loading } from './Loading'
 
 export function OfflineGate({ id, children }: { id: string; children: ReactNode }) {
   const client = useQueryClient()
@@ -55,5 +56,5 @@ export function OfflineGate({ id, children }: { id: string; children: ReactNode 
       window.removeEventListener('focus', resume)
     }
   }, [client, id])
-  return ready ? children : <p className="p-10 text-muted">불러오는 중이에요</p>
+  return ready ? children : <Loading />
 }

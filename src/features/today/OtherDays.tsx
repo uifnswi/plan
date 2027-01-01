@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
-import { useProjectTasks, useSetTaskDone, useToday, useUpdateTask } from '@/data/hooks'
+import { useSetTaskDone, useToday, useUpdateTask } from '@/data/hooks'
 import type { StudyTask, Subject } from '@/data/types'
 import { dateParts, duration, shortDate } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -13,9 +13,8 @@ const FIRST = 5
 type SubjectOf = (id: string) => Subject
 
 /** 지난 일정을 뒤늦게 끝내거나 앞으로 할 일정을 미리 끝낸다. 오늘 끝낸 것은 되돌릴 수 있게 남겨 둔다. */
-export function OtherDays({ subjectOf }: { subjectOf: SubjectOf }) {
+export function OtherDays({ tasks, subjectOf }: { tasks: StudyTask[]; subjectOf: SubjectOf }) {
   const today = useToday()
-  const tasks = useProjectTasks()
   const open = (t: StudyTask) => !t.done || t.doneOn === today
   const late = tasks.filter((t) => t.date < today && open(t)).reverse()
   const lateLeft = late.filter((t) => !t.done).length

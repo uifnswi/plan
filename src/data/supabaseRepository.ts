@@ -9,7 +9,7 @@ import { clearPlaces, syncPlaces, type ViewingPlace } from './places'
 import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
-import type { ArchivePeriod, BaekjoonProblem, FixedEvent, KeptRecord, Material, NewTask, PlanMove, Settings, StudyTask, Subject } from './types'
+import type { ArchivePeriod, BaekjoonProblem, FixedEvent, KeptRecord, Material, NewTask, PlanMove, Project, Settings, StudyTask, Subject } from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
@@ -53,16 +53,20 @@ const listArchivePeriods = () => page<ArchivePeriod>((from, to) => db().from('ar
 const storedContent = async (id: string) =>
   result(await db().from('materials').select('id,content').eq('id', id).single()) as Pick<Material, 'id' | 'content'>
 
+export async function currentProject(projectsRequest: Promise<Project[]>) {
+  const [projects, settings] = await Promise.all([
+    projectsRequest,
+    db().from('planner_settings').select('current_project').maybeSingle(),
+  ])
+  const preferred = result(settings)?.current_project
+  return projects.find((item) => item.id === preferred) ?? projects.find((item) => item.status === 'active') ?? projects[0] ?? null
+}
+
 export const supabaseRepository: PlannerRepository = {
   getToday: async () => today(),
   listProjects: () => page((from, to) => db().from('projects').select(select).order('id').range(from, to)),
   async getCurrentProject() {
-    const [projects, settings] = await Promise.all([
-      supabaseRepository.listProjects(),
-      db().from('planner_settings').select('current_project').maybeSingle(),
-    ])
-    const preferred = result(settings)?.current_project
-    const project = projects.find((item) => item.id === preferred) ?? projects.find((item) => item.status === 'active') ?? projects[0]
+    const project = await currentProject(supabaseRepository.listProjects())
     if (!project) throw new Error('첫 프로젝트를 만들어 주세요.')
     return project
   },
@@ -96,11 +100,19 @@ export const supabaseRepository: PlannerRepository = {
   async listSubjects(projectId) {
     const [rows, tasks] = await Promise.all([
       page((from, to) => db().from('subjects').select(subjectFields).eq('projectId', projectId).order('id').range(from, to)),
-      supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
+      page((from, to) => db().from('study_tasks').select('subjectId,done,subjects!inner(projectId)')
+        .eq('subjects.projectId', projectId).order('id').range(from, to)),
     ])
+    const counts = new Map<string, { total: number; done: number }>()
+    for (const entry of tasks) {
+      const count = counts.get(entry.subjectId) ?? { total: 0, done: 0 }
+      count.total++
+      if (entry.done) count.done++
+      counts.set(entry.subjectId, count)
+    }
     return rows.map((row) => {
-      const entries = tasks.filter((entry) => entry.subjectId === row.id)
-      return { ...row, progress: entries.length ? entries.filter((entry) => entry.done).length / entries.length : 0 } as Subject
+      const count = counts.get(row.id)
+      return { ...row, progress: count ? count.done / count.total : 0 } as Subject
     })
   },
   async createSubject(projectId, input) {
@@ -281,6 +293,13 @@ export const supabaseRepository: PlannerRepository = {
   },
   requestProposal: async () => { throw new Error('공식 ChatGPT 연결이 필요해요.') },
   resolveProposal: async () => { throw new Error('승인할 제안이 없어요.') },
+}
+
+export async function listOtherDayTasks(projectId: string, start: string, end: string, today: string) {
+  const rows = await page((from, to) => db().from('study_tasks').select(`${taskFields},subjects!inner(projectId)`)
+    .eq('subjects.projectId', projectId).gte('date', start).lte('date', end).neq('date', today)
+    .or(`done.eq.false,doneOn.eq.${today}`).order('date').order('startTime').order('id').range(from, to))
+  return rows.map(({ subjects: _subject, ...row }) => task(row))
 }
 
 export const supabaseAuthRepository: AuthRepository = {
