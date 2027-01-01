@@ -1,6 +1,6 @@
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
 import type { ExportSession } from './exportData'
-import { buildReport } from './report'
+import { buildReport, deletionScope } from './report'
 import { clearCachedFiles } from './localFiles'
 import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
 import { clearOffline, offlineEnabled } from './offline'
@@ -18,7 +18,7 @@ const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
-const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape'
+const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape,archivedAt'
 
 function task(row: Omit<StudyTask, 'materialId'> & { materialId: string | null }): StudyTask {
   return { ...row, materialId: row.materialId ?? undefined }
@@ -65,6 +65,16 @@ export const supabaseRepository: PlannerRepository = {
       .eq('subjects.projectId', id).order('id').range(from, to))
     result(await db().rpc('delete_project', { project_id: id }))
     await discardFiles(files).catch(() => {})
+  },
+  async getDeletionScope(projectId, subjectId) {
+    const [subjects, tasks, materials, kept, problems] = await Promise.all([
+      supabaseRepository.listSubjects(projectId),
+      supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
+      supabaseRepository.listMaterials(projectId),
+      supabaseRepository.listKeptRecords(projectId),
+      subjectId ? [] : listBaekjoonProblems(projectId),
+    ])
+    return deletionScope({ subjects, tasks, materials, kept, problems: problems.length }, subjectId)
   },
   async listSubjects(projectId) {
     const [rows, tasks] = await Promise.all([
@@ -188,7 +198,7 @@ export const supabaseRepository: PlannerRepository = {
   async getReport(projectId, range) {
     const [tasks, subjects, settings, sessions, kept] = await Promise.all([
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
-      page((from, to) => db().from('subjects').select('id').eq('projectId', projectId).order('id').range(from, to)),
+      page((from, to) => db().from('subjects').select('id,archivedAt').eq('projectId', projectId).order('id').range(from, to)),
       supabaseRepository.getSettings(),
       page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds,study_tasks!inner(subjects!inner(projectId))')
         .eq('study_tasks.subjects.projectId', projectId).eq('kind', 'study').not('ended_at', 'is', null).order('id').range(from, to)),

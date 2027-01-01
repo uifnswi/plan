@@ -8,6 +8,7 @@ export interface Project {
   name: string
   startDate: string
   endDate: string
+  /** completed는 끝내고 보관한 프로젝트. 새 일정, 자동 재조정, 알림에서 빠진다. */
   status: 'active' | 'completed'
   availableMinutes?: number[] | null
   autoReplan?: boolean
@@ -27,6 +28,8 @@ export interface Subject {
   note?: string
   /** 전체 분량 대비 끝낸 비율 0~1 */
   progress: number
+  /** 보관한 시각. 보관하지 않았으면 null */
+  archivedAt: string | null
   color: ColorToken
   shape: ShapeKind
 }
@@ -129,7 +132,7 @@ export interface BaekjoonProblem {
   url: string
   solvedOn: string | null
 }
-export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress'>
+export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress' | 'archivedAt'>
 export type NewMaterial = Omit<Material, 'id' | 'completedByTask'>
 
 export interface Settings {
@@ -155,6 +158,18 @@ export interface Report {
   previousStudiedMinutes: number
   streakDays: number
   recentDays: ({ date: string; rest: boolean } & TimePair)[]
+}
+
+/** 영구 삭제로 함께 사라지는 것 */
+export interface DeletionScope {
+  subjects: number
+  tasks: number
+  /** 지운 일정에 남은 기록도 더한 공부 시간 */
+  studiedSeconds: number
+  materials: number
+  files: number
+  /** 백준 문제는 프로젝트에 딸려 있어 과목만 지우면 0 */
+  problems: number
 }
 
 export interface TaskSlot { date: string; startTime: string; plannedMinutes: number }

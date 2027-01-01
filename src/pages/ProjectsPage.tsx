@@ -3,13 +3,13 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { DeleteButton } from '@/components/DeleteButton'
 import { DatePicker } from '@/components/DatePicker'
 import { Field, TextInput } from '@/components/Field'
 import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
-import { useActiveProject, useCreateProject, useDeleteProject, useProjects, useSubjects, useSwitchProject, useToday, useUpdateProject } from '@/data/hooks'
+import { useActiveProject, useArchiveProject, useCreateProject, useDeleteProject, useProjects, useSubjects, useSwitchProject, useToday, useUpdateProject } from '@/data/hooks'
 import type { Project } from '@/data/types'
+import { PermanentDelete } from '@/features/goals/PermanentDelete'
 import { useTimer } from '@/features/timer/TimerProvider'
 import { addDays, daysBetween, shortDate } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -22,7 +22,7 @@ export function ProjectsPage() {
   const projects = useProjects()
   const { subjects } = useSubjects()
   const change = useSwitchProject()
-  const update = useUpdateProject()
+  const archive = useArchiveProject()
   const timer = useTimer()
   const [editing, setEditing] = useState<Project | 'new' | null>(null)
   const finished = current.status === 'completed'
@@ -31,14 +31,23 @@ export function ProjectsPage() {
   const active = projects.filter((p) => p.status === 'active' && p.id !== current.id)
   const completed = projects.filter((p) => p.status === 'completed' && p.id !== current.id)
 
+  const setArchived = (p: Project, archived: boolean) => {
+    // 계정 모드에서는 보관하는 순간 서버가 재던 타이머를 멈춘다.
+    if (archived && import.meta.env.VITE_DATA_SOURCE !== 'supabase') timer.pause()
+    archive.mutate({ id: p.id, archived }, { onSuccess: () => notify(archived ? '프로젝트를 보관했어요. 기록은 그대로 남아 있어요.' : '프로젝트를 다시 활성화했어요') })
+  }
+
   const list = (title: string, items: Project[], action: string) => items.length > 0 && (
     <section className="mt-16">
       <h2 className="border-b border-ink pb-4 text-heading font-semibold">{title}</h2>
       <ul>
         {items.map((p) => (
-          <li key={p.id} className="flex items-center justify-between gap-4 border-b border-line py-5">
-            <div><p className="text-item font-semibold">{p.name}</p><p className="text-muted">{period(p)}, {daysBetween(p.startDate, p.endDate) + 1}일</p></div>
-            <Button variant="outline" aria-label={`${p.name} ${action}`} onClick={() => { timer.pause(); change.mutate(p.id, { onSuccess: () => { notify(`${p.name}(으)로 바꿨어요`); window.scrollTo(0, 0) } }) }}>{action}</Button>
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-4 border-b border-line py-5">
+            <div className="min-w-0 flex-1 basis-60"><p className="text-item font-semibold">{p.name}</p><p className="text-muted">{period(p)}, {daysBetween(p.startDate, p.endDate) + 1}일</p></div>
+            <div className="flex flex-wrap gap-2">
+              {p.status === 'completed' && <Button variant="outline" aria-label={`${p.name} 다시 활성화`} disabled={archive.isPending} onClick={() => setArchived(p, false)}>다시 활성화</Button>}
+              <Button variant="outline" aria-label={`${p.name} ${action}`} onClick={() => { timer.pause(); change.mutate(p.id, { onSuccess: () => { notify(`${p.name}(으)로 바꿨어요`); window.scrollTo(0, 0) } }) }}>{action}</Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -49,16 +58,17 @@ export function ProjectsPage() {
     <div className="pt-2 md:pt-6">
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="max-w-4xl">
-          <p className="text-muted">{finished ? '끝난 프로젝트' : '지금 하는 프로젝트'}</p>
+          <p className="text-muted">{finished ? '보관한 프로젝트' : '지금 하는 프로젝트'}</p>
           <h1 className="mt-1 text-title font-semibold">{current.name}</h1>
           <p className="mt-3 text-item">{period(current)}, {span}일 중 {elapsed}일째</p>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button variant="outline" aria-label={`${current.name} 수정`} onClick={() => setEditing(current)}>수정</Button>
             <Button
-              variant="outline" disabled={update.isPending}
-              onClick={() => update.mutate({ id: current.id, patch: { status: finished ? 'active' : 'completed' } }, { onSuccess: () => notify(finished ? '프로젝트를 다시 시작했어요' : '프로젝트를 끝냈어요. 기록은 그대로 남아 있어요.') })}
-            >{finished ? '다시 시작하기' : '프로젝트 끝내기'}</Button>
+              variant="outline" disabled={archive.isPending}
+              onClick={() => setArchived(current, !finished)}
+            >{finished ? '다시 활성화' : '프로젝트 보관하기'}</Button>
           </div>
+          <p className="mt-3 text-caption text-muted">{finished ? '새 일정, 자동 재조정, 알림에서 빠져 있어요. 기록은 모두 남아 있어요.' : '공부를 마쳤다면 보관해 주세요. 새 일정과 알림에서 빠지고 기록은 모두 남아요.'}</p>
         </div>
         <Button onClick={() => setEditing('new')}><Plus size={19} />프로젝트 만들기</Button>
       </div>
@@ -79,7 +89,7 @@ export function ProjectsPage() {
         <div className="mt-10"><p className="mb-4 text-item">아직 과목이 없어요. 목표를 먼저 정해 주세요.</p><ButtonLink to={routes.goals.path} variant="outline">과목 추가하러 가기</ButtonLink></div>
       )}
       {list('다른 진행 중인 프로젝트', active, '전환하기')}
-      {list('끝난 프로젝트', completed, '열어 보기')}
+      {list('보관한 프로젝트', completed, '열어 보기')}
       {editing && <ProjectEditor project={editing === 'new' ? undefined : editing} today={today} only={projects.length < 2} onClose={() => setEditing(null)} />}
     </div>
   )
@@ -114,13 +124,15 @@ function ProjectEditor({ project, today, only, onClose }: { project?: Project; t
         <Field label="시작하는 날"><DatePicker required value={start} onChange={setStart} /></Field>
         <Field label="끝나는 날" hint={project && '기간을 줄여도 기간 밖의 일정은 지워지지 않아요.'}><DatePicker name="endDate" required min={addDays(start, 1)} minMessage="시작하는 날보다 뒤의 날짜를 골라 주세요." defaultValue={project?.endDate} /></Field>
         <Button type="submit" size="lg" className="w-full" disabled={create.isPending || update.isPending}>{project ? '저장하기' : '만들기'}</Button>
-        {project && !only && (
-          <DeleteButton
-            label="프로젝트 삭제" warning={`${project.name}의 과목, 일정, 자료가 모두 사라져요. 기록을 남기려면 삭제하지 말고 끝내 주세요.`} pending={remove.isPending}
-            onDelete={() => { timer.pause(); remove.mutate(project.id, { onSuccess: () => { notify('프로젝트를 삭제했어요'); onClose() } }) }}
-          />
-        )}
       </form>
+      {project && !only && (
+        <div className="mt-6">
+          <PermanentDelete
+            kind="프로젝트" name={project.name} archived={project.status === 'completed'} pending={remove.isPending}
+            onDelete={() => { timer.pause(); remove.mutate(project.id, { onSuccess: () => { notify('프로젝트를 영구 삭제했어요'); onClose() } }) }}
+          />
+        </div>
+      )}
     </Sheet>
   )
 }

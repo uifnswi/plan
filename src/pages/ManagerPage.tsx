@@ -16,7 +16,8 @@ const fullPlanRequest = '지금 목표와 자료로 전체 학습 계획을 새�
 const supportsImport = import.meta.env.VITE_DATA_SOURCE === 'supabase'
 
 function ProjectPlanImport(props: Pick<Parameters<typeof PlanImport>[0], 'project' | 'subjects' | 'materials' | 'settings'>) {
-  const existing = useProjectTasks()
+  // 서버는 보관한 과목에서 이미 끝낸 일정도 쓴 시간으로 센다.
+  const existing = useProjectTasks({ archived: true }).filter((t) => t.done || props.subjects.some((s) => s.id === t.subjectId))
   const events = useFixedEvents(props.project.startDate, props.project.endDate)
   return <PlanImport key={props.project.id} {...props} existing={existing} events={events} />
 }
@@ -25,7 +26,8 @@ export function ManagerPage() {
   const connected = useAiConnection().status === 'connected'
   const { subjects } = useSubjects()
   const project = useActiveProject()
-  const materials = useMaterials()
+  const materials = useMaterials().filter((m) => subjects.some((s) => s.id === m.subjectId))
+  const open = project.status === 'active'
   const settings = useSettings()
   const examples = useExampleRequests()
   const history = usePlanHistory()
@@ -59,7 +61,7 @@ export function ManagerPage() {
             <p className="mt-1 text-muted">{supportsImport ? '프롬프트를 복사해 ChatGPT에서 계획을 만든 뒤 JSON을 가져올 수 있어요.' : '직접 적어서 요청하는 기능은 연결 기능이 준비되면 쓸 수 있어요. 지금은 예시로 흐름을 볼 수 있어요.'}</p>
           </div>
         )}
-        {!proposal && examples.length > 0 && subjects.length > 0 && (
+        {!proposal && open && examples.length > 0 && subjects.length > 0 && (
           <div className="mt-8">
             <h2 className="font-semibold">예시로 살펴보기</h2>
             <ul className="mt-3 flex flex-col items-start gap-2">
@@ -86,7 +88,7 @@ export function ManagerPage() {
               </div>
             ))}
           </dl>
-          {supportsImport
+          {!open ? <p className="mt-5">보관한 프로젝트에는 새 계획을 넣을 수 없어요. 다시 활성화하면 쓸 수 있어요.</p> : supportsImport
             ? <ProjectPlanImport project={project} subjects={subjects} materials={materials} settings={settings} />
             : <Button className="mt-5" disabled={!connected || ask.isPending} onClick={() => submit(fullPlanRequest)}>전체 계획 만들기</Button>}
         </section>

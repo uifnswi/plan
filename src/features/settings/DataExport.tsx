@@ -44,7 +44,7 @@ export function DataExport() {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-caption text-muted">{isMock && '예시 데이터를 내보내요. '}로그인 정보와 API 키, 푸시 주소는 넣지 않아요. 목표와 메모처럼 직접 적은 글은 그대로 들어 있어요.</p>
+      <p className="mt-3 text-caption text-muted">{isMock && '예시 데이터를 내보내요. '}로그인 정보와 API 키, 푸시 주소는 넣지 않아요. 보관한 과목과 프로젝트도 모두 들어 있어요. 목표와 메모처럼 직접 적은 글은 그대로 들어 있어요.</p>
 
       <h3 className="mt-9 border-b border-line pb-3 text-item font-semibold">원본 파일</h3>
       {isPending && <p className="py-4 text-muted">파일 목록을 불러오는 중이에요.</p>}

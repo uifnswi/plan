@@ -39,7 +39,8 @@ const emptyRow = (): MaterialSection => ({ id: crypto.randomUUID(), title: '', r
 
 /** 자료 추가와 수정에 함께 쓴다. */
 export function MaterialEditor({ material, onClose, onSaved }: { material?: Material; onClose: () => void; onSaved: (m: Material) => void }) {
-  const { subjects } = useSubjects()
+  const { subjects: open, archived } = useSubjects()
+  const subjects = [...open, ...archived.filter((s) => s.id === material?.subjectId)]
   const save = useSaveMaterial()
   const remove = useDeleteMaterial()
   const [kind, setKind] = useState<MaterialKind>(material?.kind ?? 'textbook')

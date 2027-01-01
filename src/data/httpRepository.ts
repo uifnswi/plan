@@ -34,6 +34,7 @@ export const httpRepository: PlannerRepository = {
   createProject: (input) => send('POST', '/projects', input),
   updateProject: (p, patch) => send('PATCH', `/projects/${id(p)}`, patch),
   deleteProject: (p) => send('DELETE', `/projects/${id(p)}`),
+  getDeletionScope: (p, subjectId) => request(`/projects/${id(p)}/deletion-scope${subjectId ? query({ subjectId }) : ''}`),
 
   listSubjects: (p) => request(`/projects/${id(p)}/subjects`),
   createSubject: (p, input) => send('POST', `/projects/${id(p)}/subjects`, input),

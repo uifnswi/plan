@@ -22,6 +22,7 @@ export const useAiConnection = () => useSuspenseQuery(read(['ai-connection'], ()
 export const useExampleRequests = () => useSuspenseQuery(read(['ai-examples'], () => repository.listExampleRequests())).data
 export const usePlanHistory = () => useSuspenseQuery(read(['plan-history'], () => repository.listPlanHistory())).data
 
+/** subjects는 지금 공부하는 과목, archived는 보관한 과목이다. byId는 둘 다 찾는다. */
 export function useSubjects() {
   const project = useActiveProject()
   const { data } = useSuspenseQuery(read(['subjects', project.id], () => repository.listSubjects(project.id)))
@@ -30,21 +31,28 @@ export function useSubjects() {
     if (!subject) throw new Error(`과목을 찾을 수 없음: ${id}`)
     return subject
   }
-  return { subjects: data, byId }
+  return { subjects: data.filter((s) => !s.archivedAt), archived: data.filter((s) => s.archivedAt), byId }
 }
 
-export function useTasks(from: string, to: string) {
+interface TaskOptions {
+  /** 보관한 과목과 프로젝트의 일정도 넣는다. 기록을 보거나 공부 시간을 셀 때만 쓴다. */
+  archived?: boolean
+}
+function useTasks(from: string, to: string, { archived: all = false }: TaskOptions = {}) {
   const project = useActiveProject()
-  return useSuspenseQuery(read(['tasks', project.id, from, to], () => repository.listTasks(project.id, from, to))).data
+  const { archived } = useSubjects()
+  const { data } = useSuspenseQuery(read(['tasks', project.id, from, to], () => repository.listTasks(project.id, from, to)))
+  if (all) return data
+  return project.status === 'completed' ? [] : data.filter((t) => !archived.some((s) => s.id === t.subjectId))
 }
 /** 프로젝트의 모든 일정. 캘린더에서 앞뒤 달까지 보이므로 기간보다 넉넉하게 읽는다. */
-export function useProjectTasks() {
+export function useProjectTasks(options?: TaskOptions) {
   const project = useActiveProject()
-  return useTasks(addDays(project.startDate, -45), addDays(project.endDate, 45))
+  return useTasks(addDays(project.startDate, -45), addDays(project.endDate, 45), options)
 }
-export function useTodayTasks() {
+export function useTodayTasks(options?: TaskOptions) {
   const today = useToday()
-  return useTasks(today, today)
+  return useTasks(today, today, options)
 }
 /** 지운 일정에 남은 공부 기록. 읽는 동안에는 빈 목록이다. */
 export function useKeptRecords() {
@@ -54,6 +62,7 @@ export function useKeptRecords() {
 export const useFixedEvents = (from: string, to: string) =>
   useSuspenseQuery(read(['fixed-events', from, to], () => repository.listFixedEvents(from, to))).data
 
+/** 보관한 과목의 자료도 들어 있다. */
 export function useMaterials() {
   const project = useActiveProject()
   return useSuspenseQuery(read(['materials', project.id], () => repository.listMaterials(project.id))).data
@@ -207,6 +216,23 @@ export const useCreateProject = () => useSave((v: NewProject) => repository.crea
 export const useUpdateProject = () =>
   useSave((v: { id: string; patch: Partial<NewProject & Pick<Project, 'status'>> }) => repository.updateProject(v.id, v.patch), ['projects', 'project', 'report', 'replan'])
 export const useDeleteProject = () => useSave((id: string) => repository.deleteProject(id), ['projects', 'project', 'storage-usage'], '삭제하지 못했어요. 다시 시도해 주세요.')
+/** 영구 삭제로 사라지는 것. 지우기 직전에 읽으므로 저장해 둔 값을 쓰지 않는다. */
+export function useDeletionScope(subjectId?: string) {
+  const project = useActiveProject()
+  return useQuery({ ...read(['deletion-scope', project.id, subjectId], () => repository.getDeletionScope(project.id, subjectId)), staleTime: 0, gcTime: 0 })
+}
+const archiveStale = ['projects', 'project', 'subjects', 'tasks', 'report', 'running-timer', 'replan']
+/** 프로젝트를 보관하거나 다시 활성화한다. 지금 프로젝트를 보관하면 진행 중인 다른 프로젝트로 옮긴다. */
+export function useArchiveProject() {
+  const projects = useProjects()
+  const current = useActiveProject()
+  return useSave(async (v: { id: string; archived: boolean }) => {
+    await repository.updateProject(v.id, { status: v.archived ? 'completed' : 'active' })
+    const next = v.archived && v.id === current.id ? projects.find((p) => p.status === 'active' && p.id !== v.id) : undefined
+    // 옮기지 못해도 보관은 끝났다. 화면에 보관한 프로젝트라고 나온다.
+    return next ? repository.setCurrentProject(next.id).catch(() => undefined) : undefined
+  }, archiveStale)
+}
 export const useSwitchProject = () => useSave((id: string) => repository.setCurrentProject(id), ['project'])
 
 export function useSaveSubject() {
@@ -217,6 +243,8 @@ export function useSaveSubject() {
     ['subjects'],
   )
 }
+export const useArchiveSubject = () =>
+  useSave((v: { id: string; archived: boolean }) => repository.updateSubject(v.id, { archivedAt: v.archived ? new Date().toISOString() : null }), archiveStale)
 export function useDeleteSubject() {
   const client = useQueryClient()
   return useMutation({

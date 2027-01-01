@@ -2,7 +2,7 @@ import { BookOpen, CalendarDays, Menu, Settings, Sun, Timer, X } from 'lucide-re
 import { Suspense, useEffect, useRef } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { Button } from '@/components/Button'
-import { useActiveProject } from '@/data/hooks'
+import { useActiveProject, useArchiveProject } from '@/data/hooks'
 import { routes } from './routes'
 
 const mainNav = [routes.today, routes.calendar, routes.goals, routes.library, routes.report, routes.manager]
@@ -16,6 +16,7 @@ const more = [routes.goals, routes.report, routes.manager, routes.projects, rout
 
 export function Shell() {
   const project = useActiveProject()
+  const archive = useArchiveProject()
   const menu = useRef<HTMLDialogElement>(null)
   const { pathname } = useLocation()
 
@@ -43,6 +44,13 @@ export function Shell() {
           <Link to={routes.settings.path} aria-label="설정" className="grid size-11 place-items-center rounded-full hover:bg-ink/8"><Settings size={20} strokeWidth={1.75} /></Link>
         </nav>
       </header>
+
+      {project.status === 'completed' && pathname !== routes.projects.path && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-y border-ink py-3">
+          <p className="min-w-0 flex-1 basis-60">보관한 프로젝트를 보고 있어요. 새 일정을 넣을 수 없고 알림도 오지 않아요.</p>
+          <Button variant="outline" disabled={archive.isPending} onClick={() => archive.mutate({ id: project.id, archived: false })}>다시 활성화</Button>
+        </div>
+      )}
 
       <main id="main"><Suspense fallback={<p className="py-16 text-muted">불러오는 중이에요</p>}><Outlet /></Suspense></main>
 

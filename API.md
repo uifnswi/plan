@@ -16,6 +16,8 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 
 `materials.content.pages`는 PDF의 실제 쪽수이고, `materials.sections[]`는 `id`, `title`, `range`, `done`과 선택 값 `durationSeconds`, `url`, `videoId`(유튜브 영상 ID)를 가집니다. 둘 다 JSON이라 스키마 변경이 없습니다.
 
+과목의 보관 시각은 `subjects.archivedAt`(보관하지 않으면 null)이고 서버가 정합니다. 프로젝트는 `projects.status = 'completed'`가 보관입니다. 둘 중 하나라도 보관 상태면 `study_tasks`에 새 행을 넣거나 그 과목으로 옮길 수 없고, 보관하는 순간 그 안에서 재던 타이머는 멈춥니다. `import_study_plan`, `apply_study_plan`, `replan_missed_tasks`, `claim_push_notifications`는 보관한 과목과 프로젝트를 대상에서 뺍니다.
+
 ## 내보내기
 
 `getExportSource()`는 모든 프로젝트의 과목, 일정, 고정 일정, 자료 정보, 백준 문제, 타이머 기록과 설정을 본인 권한으로 읽습니다. 하나라도 읽지 못하면 파일을 만들지 않습니다. `src/data/exportData.ts`가 JSON(`format: study-planner-export`, `version: 1`)과 CSV를 만듭니다. 계정 정보, 푸시 구독, 서버 파일 경로는 넣지 않고 주소의 인증 값은 뺍니다. 직접 적은 글은 검사하지 않습니다. 원본 파일은 `getMaterialFile`로 하나씩 받습니다. 복원 기능은 없습니다.

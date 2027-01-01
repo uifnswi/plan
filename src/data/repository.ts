@@ -2,7 +2,7 @@ import type { ExportSource } from './exportData'
 import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type {
-  Account, AiConnection, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
+  Account, AiConnection, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
   PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
 } from './types'
 
@@ -23,13 +23,17 @@ export interface PlannerRepository {
   getCurrentProject(): Promise<Project>
   setCurrentProject(id: string): Promise<Project>
   createProject(input: NewProject): Promise<Project>
+  /** status를 completed로 바꾸면 보관한다. 재던 타이머는 멈추고 기록은 모두 남는다. */
   updateProject(id: string, patch: Partial<NewProject & Pick<Project, 'status'>>): Promise<Project>
   /** 과목, 일정, 자료도 함께 지운다. 지금 프로젝트를 지우면 다른 프로젝트가 현재가 된다. 마지막 하나는 지울 수 없다. */
   deleteProject(id: string): Promise<void>
+  /** 프로젝트를, subjectId가 있으면 그 과목만 영구 삭제할 때 사라지는 것 */
+  getDeletionScope(projectId: string, subjectId?: string): Promise<DeletionScope>
 
+  /** 보관한 과목도 함께 준다. 일정과 자료 목록도 마찬가지다. */
   listSubjects(projectId: string): Promise<Subject[]>
   createSubject(projectId: string, input: NewSubject): Promise<Subject>
-  updateSubject(id: string, patch: Partial<NewSubject>): Promise<Subject>
+  updateSubject(id: string, patch: Partial<NewSubject & Pick<Subject, 'archivedAt'>>): Promise<Subject>
   /** 이 과목의 일정과 자료도 함께 지운다. */
   deleteSubject(id: string): Promise<void>
 

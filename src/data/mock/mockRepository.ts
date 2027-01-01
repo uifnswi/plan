@@ -5,7 +5,7 @@ import { markSections } from '../progress'
 import type { FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
-import { buildReport } from '../report'
+import { buildReport, deletionScope } from '../report'
 
 /** 새로고침하면 처음 상태로 돌아가는 메모리 저장소. */
 const db = structuredClone({
@@ -43,6 +43,8 @@ const tasksOf = (projectId: string) => {
   const ids = new Set(subjectsOf(projectId).map((s) => s.id))
   return db.tasks.filter((t) => ids.has(t.subjectId))
 }
+/** 새 일정을 넣을 수 있는 과목. 보관한 과목과 보관한 프로젝트의 과목은 뺀다. */
+const openSubjects = (projectId: string) => subjectsOf(projectId).filter((s) => !s.archivedAt && project(projectId).status === 'active')
 const keptOf = (projectId: string) => {
   const ids = new Set(subjectsOf(projectId).map((s) => s.id))
   return kept.filter((k) => ids.has(k.subjectId))
@@ -81,14 +83,19 @@ export const mockRepository: PlannerRepository = {
     return reply(undefined)
   },
 
+  getDeletionScope: (projectId, subjectId) => reply(deletionScope({
+    subjects: subjectsOf(projectId), tasks: tasksOf(projectId), kept: keptOf(projectId), problems: 0,
+    materials: db.materials.filter((m) => subjectsOf(projectId).some((s) => s.id === m.subjectId)),
+  }, subjectId)),
+
   listSubjects: (projectId) => reply(subjectsOf(projectId)),
-  createSubject: (projectId, input) => add(db.subjects, { ...input, id: newId('subject'), projectId, progress: 0 }),
+  createSubject: (projectId, input) => add(db.subjects, { ...input, id: newId('subject'), projectId, progress: 0, archivedAt: null }),
   updateSubject: (id, patch) => patchIn<Subject>(db.subjects, id, patch),
   deleteSubject: (id) => { removeSubjects([id]); return reply(undefined) },
 
   listTasks: (projectId, from, to) =>
     reply(tasksOf(projectId).filter((t) => t.date >= from && t.date <= to).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))),
-  createTask: (input) => add(db.tasks, { ...input, id: newId('task'), studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 }),
+  createTask: (input) => !db.projects.some((p) => openSubjects(p.id).some((s) => s.id === input.subjectId)) ? Promise.reject(new Error('보관한 과목에는 일정을 넣을 수 없음')) : add(db.tasks, { ...input, id: newId('task'), studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 }),
   updateTask: (id, patch) => patchIn<StudyTask>(db.tasks, id, patch),
   deleteTask: (id) => {
     const task = db.tasks.find((t) => t.id === id)
@@ -166,7 +173,10 @@ export const mockRepository: PlannerRepository = {
   requestProposal: (projectId, request) => {
     const example = examples.find((e) => e.request === request)
     if (!example) return Promise.reject(new NotConnectedError('AI가 연결되지 않아 자유로운 요청은 처리할 수 없음'))
-    const built = example.build({ today: seed.TODAY, tasks: tasksOf(projectId), subjects: subjectsOf(projectId), isRest })
+    const subjects = openSubjects(projectId)
+    const open = <T extends { subjectId: string }>(list: T[]) => list.filter((x) => subjects.some((s) => s.id === x.subjectId))
+    const built = example.build({ today: seed.TODAY, tasks: open(tasksOf(projectId)), subjects, isRest })
+    built.changes = open(built.changes)
     const proposal: PlanProposal = { id: newId('proposal'), request, source: 'example', ...built }
     proposals.set(proposal.id, proposal)
     return reply(proposal)

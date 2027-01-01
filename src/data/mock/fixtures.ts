@@ -20,13 +20,14 @@ export const pastProject: Project = {
 }
 
 const p = project.id
-export const subjects: Subject[] = [
+const subjectRows: Omit<Subject, 'archivedAt'>[] = [
   { id: 'history', projectId: p, name: '한능검', goal: '1급', currentLevel: '개념 1회독 중', examDate: '2027-02-13', priority: 1, minimumFrequency: '주 5회', progress: 0.43, color: 'apricot', shape: 'blossom' },
   { id: 'toeic', projectId: p, name: '토익', goal: '800점', currentLevel: '495점', examDate: null, priority: 1, minimumFrequency: '매일', progress: 0.25, color: 'sky', shape: 'scallop' },
   { id: 'computer', projectId: p, name: '컴활', goal: '1급 실기 합격', currentLevel: '실기 준비 중', examDate: null, priority: 2, minimumFrequency: '주 4회', progress: 0.18, color: 'lime', shape: 'clover' },
   { id: 'ncs', projectId: p, name: 'NCS', goal: '공기업 취업 대비', currentLevel: '기초', examDate: null, priority: 3, minimumFrequency: '주 3회', progress: 0.21, color: 'pink', shape: 'pebble' },
   { id: 'coding', projectId: p, name: '코딩테스트', goal: '매일 1문제 이상', currentLevel: '백준 실버 3', examDate: null, priority: 2, minimumFrequency: '매일', note: 'Python으로 풀이', progress: 0.29, color: 'lilac', shape: 'hexagon' },
 ]
+export const subjects: Subject[] = subjectRows.map((s) => ({ ...s, archivedAt: null }))
 
 const task = (id: string, subjectId: string, startTime: string, title: string, scope: string, plannedMinutes: number, studiedMinutes = 0, done = false, materialId?: string): StudyTask =>
   ({ id, subjectId, date: TODAY, startTime, title, scope, plannedMinutes, studiedSeconds: studiedMinutes * 60, done, doneOn: done ? TODAY : null, loggedSeconds: 0, materialId })
