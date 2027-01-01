@@ -1,5 +1,5 @@
 import { addDays, dateParts, dateRange, daysBetween, toMinutes, weekStart, weekdayName, weekdayOf } from '@/lib/date'
-import type { Report, ReportRange, StudyTask, Subject, TimePair } from './types'
+import type { KeptRecord, Report, ReportRange, StudyTask, Subject, TimePair } from './types'
 import { splitReportSession, type ReportSession, type ReportTimeEntry } from './reportSessions'
 
 /** 계획과 타이머 시간은 일정 날짜에, 직접 적은 시간은 실제로 공부한 날에 센다. */
@@ -14,12 +14,13 @@ const sum = (tasks: StudyTask[], from: string, to = from) => {
   return { plannedMinutes: planned, studiedSeconds: seconds }
 }
 
-/** 저장소에서 읽은 일정과 공부 시간을 기간별로 집계한다. */
-export function buildReport(range: ReportRange, today: string, tasks: StudyTask[], subjects: Pick<Subject, 'id'>[], isRest: (date: string) => boolean, sessions: ReportSession[] = []): Report {
-  const entries = sessions.flatMap(splitReportSession)
+/** 저장소에서 읽은 일정과 공부 시간을 기간별로 집계한다. 지운 일정(kept)은 공부한 시간에만 더한다. */
+export function buildReport(range: ReportRange, today: string, tasks: StudyTask[], subjects: Pick<Subject, 'id'>[], isRest: (date: string) => boolean, sessions: ReportSession[] = [], kept: KeptRecord[] = []): Report {
+  const keptSessions = kept.flatMap((k) => k.sessions.filter((s) => s.kind === 'study').map((s) => ({ ...s, taskId: k.id })))
+  const entries = [...sessions, ...keptSessions].flatMap(splitReportSession)
   const recorded = new Map<string, number>()
   for (const entry of entries) recorded.set(entry.taskId, (recorded.get(entry.taskId) ?? 0) + entry.seconds)
-  const legacy = tasks.map((task) => ({ ...task, studiedSeconds: Math.max(0, task.studiedSeconds - (recorded.get(task.id) ?? 0)) }))
+  const legacy = [...tasks, ...kept.map((k): StudyTask => ({ ...k, plannedMinutes: 0 }))].map((task) => ({ ...task, studiedSeconds: Math.max(0, task.studiedSeconds - (recorded.get(task.id) ?? 0)) }))
   const total = (list: StudyTask[], from: string, to = from): TimePair => {
     const value = sum(list, from, to)
     const plannedIds = list === legacy ? undefined : new Set(list.map((task) => task.id))

@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { useActiveProject, useProjectTasks, useSubjects, useToday, useTodayTasks } from '@/data/hooks'
+import { useActiveProject, useKeptRecords, useProjectTasks, useSubjects, useToday, useTodayTasks } from '@/data/hooks'
 import { TaskEditor } from '@/features/calendar/TaskEditor'
 import { DayPile } from '@/features/today/DayPile'
 import { ManagerEntry } from '@/features/today/ManagerEntry'
@@ -25,7 +25,9 @@ export function TodayPage() {
   const { month, day, weekday } = dateParts(today)
   const planned = tasks.reduce((sum, t) => sum + t.plannedMinutes, 0)
   const timed = tasks.reduce((sum, t) => sum + (t.id === active?.id ? live - t.loggedSeconds : t.studiedSeconds), 0)
-  const studied = finishedToday.reduce((sum, t) => sum + t.loggedSeconds, timed) / 60
+  // 오늘 일정을 지워도 오늘 공부한 시간은 줄지 않는다.
+  const kept = useKeptRecords().reduce((sum, k) => sum + (k.date === today ? k.studiedSeconds : 0) + (k.doneOn === today ? k.loggedSeconds : 0), 0)
+  const studied = finishedToday.reduce((sum, t) => sum + t.loggedSeconds, timed + kept) / 60
   const left = tasks.filter((t) => !t.done).length
 
   return (

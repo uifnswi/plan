@@ -51,6 +51,12 @@ export interface StudyTask {
   locked?: boolean
 }
 
+/** 지운 일정에 남아 있던 공부 시간. 계획으로는 세지 않고 공부한 시간으로만 센다. */
+export interface KeptRecord extends Pick<StudyTask, 'id' | 'subjectId' | 'title' | 'scope' | 'date' | 'startTime' | 'plannedMinutes' | 'studiedSeconds' | 'loggedSeconds' | 'done' | 'doneOn'> {
+  sessions: { id: string; kind: 'study' | 'break'; startedAt: string; endedAt: string; creditedSeconds: number | null }[]
+  deletedAt: string
+}
+
 export type MaterialKind = 'textbook' | 'workbook' | 'youtube' | 'course' | 'coding' | 'custom'
 
 export interface MaterialSection {

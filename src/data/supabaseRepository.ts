@@ -7,7 +7,7 @@ import { clearOffline, offlineEnabled } from './offline'
 import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
-import type { BaekjoonProblem, FixedEvent, Material, NewTask, Settings, StudyTask, Subject } from './types'
+import type { BaekjoonProblem, FixedEvent, KeptRecord, Material, NewTask, Settings, StudyTask, Subject } from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
@@ -15,6 +15,7 @@ const settingsFields = 'notifications,restWeekdays,restDates'
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
+const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape'
 
@@ -105,6 +106,11 @@ export const supabaseRepository: PlannerRepository = {
   async deleteTask(id) {
     result(await db().from('study_tasks').delete().eq('id', id).select('id').single())
   },
+  async listKeptRecords(projectId) {
+    const rows = await page((from, to) => db().from('deleted_task_records').select(`${keptFields},subjects!inner(projectId)`)
+      .eq('subjects.projectId', projectId).order('id').range(from, to))
+    return rows.map(({ subjects: _subject, ...row }) => row as KeptRecord)
+  },
   async addStudyTime(id, seconds) {
     return task(result(await db().rpc('add_study_time', { task_id: id, seconds }).select(taskFields).single())!)
   },
@@ -174,18 +180,19 @@ export const supabaseRepository: PlannerRepository = {
   },
   getStorageUsage,
   async getReport(projectId, range) {
-    const [tasks, subjects, settings, sessions] = await Promise.all([
+    const [tasks, subjects, settings, sessions, kept] = await Promise.all([
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
       page((from, to) => db().from('subjects').select('id').eq('projectId', projectId).order('id').range(from, to)),
       supabaseRepository.getSettings(),
       page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds,study_tasks!inner(subjects!inner(projectId))')
         .eq('study_tasks.subjects.projectId', projectId).eq('kind', 'study').not('ended_at', 'is', null).order('id').range(from, to)),
+      supabaseRepository.listKeptRecords(projectId),
     ])
     return buildReport(range, today(), tasks, subjects,
-      (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions)
+      (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions, kept)
   },
   async getExportSource() {
-    const [projects, subjects, tasks, fixedEvents, materials, problems, sessions, settings, current] = await Promise.all([
+    const [projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, settings, current] = await Promise.all([
       supabaseRepository.listProjects(),
       page<Omit<Subject, 'progress'>>((from, to) => db().from('subjects').select(subjectFields).order('id').range(from, to)),
       page((from, to) => db().from('study_tasks').select(taskFields).order('date').order('startTime').order('id').range(from, to)),
@@ -195,12 +202,13 @@ export const supabaseRepository: PlannerRepository = {
         .order('projectId').order('number').range(from, to)),
       page<ExportSession>((from, to) => db().from('study_sessions')
         .select('id,taskId:task_id,kind,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds').order('started_at').order('id').range(from, to)),
+      page<KeptRecord>((from, to) => db().from('deleted_task_records').select(keptFields).order('id').range(from, to)),
       supabaseRepository.getSettings(),
       db().from('planner_settings').select('current_project').maybeSingle(),
     ])
     return {
       currentProjectId: result(current)?.current_project ?? null,
-      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, sessions, settings,
+      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, sessions, kept, settings,
     }
   },
   async getSettings() {

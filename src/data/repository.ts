@@ -1,7 +1,7 @@
 import type { ExportSource } from './exportData'
 import type { StorageUsage } from './fileRules'
 import type {
-  Account, AiConnection, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
+  Account, AiConnection, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
   PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
 } from './types'
 
@@ -37,7 +37,9 @@ export interface PlannerRepository {
   createTask(input: NewTask): Promise<StudyTask>
   /** done을 바꿀 때는 doneOn과 loggedSeconds도 함께 보낸다. */
   updateTask(id: string, patch: TaskPatch): Promise<StudyTask>
+  /** 공부한 시간과 타이머 기록은 listKeptRecords에 남긴다. */
   deleteTask(id: string): Promise<void>
+  listKeptRecords(projectId: string): Promise<KeptRecord[]>
   addStudyTime(taskId: string, seconds: number): Promise<StudyTask>
   listFixedEvents(from: string, to: string): Promise<FixedEvent[]>
   /** repeatUntil이 있으면 그날까지 매주 같은 요일에 만든다. */

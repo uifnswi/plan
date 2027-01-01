@@ -1,7 +1,7 @@
 import { addDays, weekdayOf } from '@/lib/date'
 import { NotConnectedError, type AuthRepository, type PlannerRepository } from '../repository'
 import { markSections } from '../progress'
-import type { FixedEvent, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
+import type { FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
 import { buildReport } from '../report'
@@ -16,6 +16,7 @@ const db = structuredClone({
   fixedEvents: seed.fixedEvents,
   settings: seed.settings,
 })
+let kept: KeptRecord[] = []
 const proposals = new Map<string, PlanProposal>()
 const history: PlanHistoryItem[] = []
 const files = new Map<string, File>()
@@ -40,6 +41,10 @@ const tasksOf = (projectId: string) => {
   const ids = new Set(subjectsOf(projectId).map((s) => s.id))
   return db.tasks.filter((t) => ids.has(t.subjectId))
 }
+const keptOf = (projectId: string) => {
+  const ids = new Set(subjectsOf(projectId).map((s) => s.id))
+  return kept.filter((k) => ids.has(k.subjectId))
+}
 const isRest = (date: string) => db.settings.restWeekdays.includes(weekdayOf(date)) || db.settings.restDates.includes(date)
 const project = (id: string) => db.projects.find((p) => p.id === id)!
 
@@ -51,6 +56,7 @@ function removeMaterials(match: (m: Material) => boolean) {
 }
 function removeSubjects(ids: string[]) {
   db.tasks = db.tasks.filter((t) => !ids.includes(t.subjectId))
+  kept = kept.filter((k) => !ids.includes(k.subjectId))
   removeMaterials((m) => ids.includes(m.subjectId))
   db.subjects = db.subjects.filter((s) => !ids.includes(s.id))
 }
@@ -82,7 +88,13 @@ export const mockRepository: PlannerRepository = {
     reply(tasksOf(projectId).filter((t) => t.date >= from && t.date <= to).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))),
   createTask: (input) => add(db.tasks, { ...input, id: newId('task'), studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 }),
   updateTask: (id, patch) => patchIn<StudyTask>(db.tasks, id, patch),
-  deleteTask: (id) => { db.tasks = db.tasks.filter((t) => t.id !== id); return reply(undefined) },
+  deleteTask: (id) => {
+    const task = db.tasks.find((t) => t.id === id)
+    if (task && task.studiedSeconds + task.loggedSeconds > 0) kept.push({ ...task, sessions: [], deletedAt: new Date().toISOString() })
+    db.tasks = db.tasks.filter((t) => t.id !== id)
+    return reply(undefined)
+  },
+  listKeptRecords: (projectId) => reply(keptOf(projectId)),
   addStudyTime: (id, seconds) =>
     patchIn(db.tasks, id, { studiedSeconds: (db.tasks.find((t) => t.id === id)?.studiedSeconds ?? 0) + seconds }),
   listFixedEvents: (from, to) => reply(db.fixedEvents.filter((e) => e.date >= from && e.date <= to)),
@@ -129,11 +141,11 @@ export const mockRepository: PlannerRepository = {
     return file ? Promise.resolve(file) : Promise.reject(new Error(`파일이 없음: ${id}`))
   },
 
-  getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest)),
+  getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest, [], keptOf(projectId))),
 
   getExportSource: () => reply({
     currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,
-    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], settings: db.settings,
+    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], kept, settings: db.settings,
   }),
 
   getSettings: () => reply(db.settings),

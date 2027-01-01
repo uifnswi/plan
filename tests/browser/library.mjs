@@ -157,6 +157,62 @@ const received = async (page, button) => {
 }
 
 const cases = {
+  async keepsRecords() {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
+      const tasks = [{ ...taskRow, title: '지울 공부', studiedSeconds: 1800, loggedSeconds: 600, done: true, doneOn: now, sectionId: 'one' }, { ...taskRow, id: 'other', title: '남길 공부', startTime: '11:00' }]
+      const { context, page } = await open({ viewport, tasks, material: { sections: [{ id: 'one', title: '1장', range: '', done: false }] } })
+      const sessions = [{ id: 'session', kind: 'study', startedAt: `${now}T01:00:00Z`, endedAt: `${now}T01:30:00Z`, creditedSeconds: null }]
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }
+      const kept = []
+      let deletes = 0
+      let refuse = true
+      await context.route(/rest\/v1\/(study_tasks|deleted_task_records|study_sessions)/, (route) => {
+        const request = route.request()
+        const url = request.url()
+        if (url.includes('deleted_task_records') && request.method() === 'GET') return route.fulfill({ json: kept, headers })
+        if (url.includes('study_sessions') && url.includes('kind=eq.study')) return route.fulfill({ json: kept.length ? [] : sessions.map((s) => ({ ...s, taskId: 'task' })), headers })
+        if (!url.includes('study_tasks') || request.method() !== 'DELETE') return route.fallback()
+        deletes++
+        if (refuse) return route.fulfill({ status: 500, json: { message: 'x' }, headers })
+        kept.push({ ...tasks[0], sessions, deletedAt: `${now}T02:00:00Z` })
+        tasks.splice(0, 1)
+        return route.fulfill({ json: { id: 'task' }, headers })
+      })
+      await page.goto(origin)
+      await page.getByText('40분 공부했어요').waitFor()
+      await page.goto(`${origin}/calendar`)
+      const openTask = async () => {
+        await page.getByRole('button', { name: '일간', exact: true }).click()
+        await page.getByText('지울 공부').first().click()
+        await page.getByRole('button', { name: '일정 삭제', exact: true }).click()
+      }
+      await openTask()
+      await page.getByText('공부한 40분과 타이머 기록은 리포트에 남아요.').waitFor()
+      await page.getByText('이 일정으로 완료한 단원(1장)은 미완료로 돌아가요.').waitFor()
+      await page.getByRole('button', { name: '삭제하기' }).scrollIntoViewIfNeeded()
+      await shot(page, `delete-${viewport.width}`)
+      await page.getByRole('button', { name: '그대로 두기' }).click()
+      assert.equal(deletes, 0, 'nothing is deleted before the learner confirms')
+      await page.getByRole('button', { name: '일정 삭제', exact: true }).click()
+      await page.getByRole('button', { name: '삭제하기' }).click()
+      await page.getByText('저장하지 못해 원래대로 되돌렸어요').waitFor()
+      assert.equal(await page.getByText('일정을 삭제했어요').count(), 0)
+      refuse = false
+      await page.goto(`${origin}/calendar`)
+      await openTask()
+      await page.getByRole('button', { name: '삭제하기' }).click()
+      await page.getByText('일정을 삭제했어요').waitFor()
+      await page.goto(origin)
+      await page.getByText('30분 중 40분 공부했어요').waitFor()
+      await page.goto(`${origin}/report`)
+      for (const range of ['일간', '주간', '월간']) {
+        await page.getByRole('button', { name: range, exact: true }).click()
+        await page.getByRole('heading', { level: 1, name: /40분 공부했어요/ }).waitFor()
+        await page.getByText('일정 1개 중 0개를 끝냈어요').waitFor()
+      }
+      await context.close()
+    }
+  },
   async exports() {
     const sessions = [{ id: 'session', taskId: 'task', kind: 'study', startedAt: `${now}T01:00:00Z`, endedAt: `${now}T01:20:00Z`, creditedSeconds: null }]
     for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
