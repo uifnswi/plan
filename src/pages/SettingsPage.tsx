@@ -9,6 +9,7 @@ import { isMock } from '@/data'
 import { useAccount, useActiveProject, useAiConnection, useSettings, useToday, useUpdateSettings } from '@/data/hooks'
 import { useTimer } from '@/features/timer/TimerProvider'
 import { offlineEnabled, readCompletions, setOfflineEnabled, writeOfflineQueries } from '@/data/offline'
+import { DataExport } from '@/features/settings/DataExport'
 import { DeviceFiles } from '@/features/library/DeviceFiles'
 import { SignOutButton } from '@/features/library/SignOutButton'
 import { StorageStatus } from '@/features/library/StorageStatus'
@@ -110,6 +111,10 @@ export function SettingsPage() {
           <DeviceFiles accountId={account.id} />
         </Section>
       )}
+
+      <Section id="backup" title="백업 및 내보내기" detail="모든 프로젝트의 학습 데이터를 파일로 보관해요. 내보낸 파일로 되돌리는 기능은 아직 없어요.">
+        <DataExport />
+      </Section>
 
       <Section id="ai" title="ChatGPT 연결" detail="공식 연동 권한이 필요해요. AI 매니저에서 프롬프트를 복사해 계획을 가져올 수 있어요.">
         <div className="flex flex-wrap items-center justify-between gap-4">
