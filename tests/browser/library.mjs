@@ -45,10 +45,10 @@ let server
 let browser
 const failures = []
 
-async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {}, material: values = {}, tasks = [], lookup } = {}) {
+async function open({ content = null, serviceWorkers = 'block', viewport = { width: 1200, height: 900 }, usedBytes = 1_000_000, files = {}, material: values = {}, tasks = [], lookup, places = [] } = {}) {
   const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers, viewport })
   const material = { id: 'material', subjectId: 'subject', kind: 'textbook', title: '한국사 기본서', source: '교재', unit: '쪽', total: 300, completed: 0, sections: [], content, subjects: { projectId: 'project' }, ...values }
-  const state = { material, files: new Map(Object.entries(files)), downloads: 0, removed: [], uploads: new Map(), breakPatch: 0, patches: [], offsets: [], downloadStatus: 0 }
+  const state = { material, files: new Map(Object.entries(files)), downloads: 0, removed: [], uploads: new Map(), breakPatch: 0, patches: [], offsets: [], downloadStatus: 0, places, saves: [], failPlaces: false }
   const rows = {
     projects: [{ id: 'project', name: '파일 검증', startDate: '2026-01-01', endDate: '2028-12-31', status: 'active' }],
     subjects: [{ id: 'subject', projectId: 'project', name: '한국사', goal: '', currentLevel: '', examDate: null, priority: 1, minimumFrequency: '', note: '', color: 'sky', shape: 'clover' }],
@@ -104,6 +104,17 @@ async function open({ content = null, serviceWorkers = 'block', viewport = { wid
     if (resource === 'logout') return route.fulfill({ status: 204, headers })
     if (resource === 'storage_usage') return json({ usedBytes, ownBytes: 1_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 })
     if (resource === 'unused_material_files') return json([])
+    if (/viewing_place/.test(resource) && state.failPlaces) return json({ message: 'x' }, 500)
+    if (resource === 'viewing_places') return json(state.places)
+    if (resource === 'save_viewing_place') {
+      const { viewed_item: item, viewed_place: place, age_ms: age } = request.postDataJSON()
+      state.saves.push([item, place])
+      const seenAt = new Date(Date.now() - age).toISOString()
+      const at = state.places.findIndex((p) => p.item === item)
+      if (at < 0) state.places.push({ item, place, seenAt })
+      else if (state.places[at].seenAt <= seenAt) state.places[at] = { item, place, seenAt }
+      return route.fulfill({ status: 204, headers })
+    }
     if (resource === 'materials' && method === 'PATCH' && state.failSaves) return json({ message: 'x' }, 500)
     if (resource === 'materials' && method === 'PATCH') { Object.assign(material, request.postDataJSON()); state.patches.push(request.postDataJSON()) }
     if (resource === 'materials' && method === 'DELETE') rows.materials = []
@@ -139,12 +150,16 @@ const fakeYouTube = async (context) => {
   await context.route(/youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/html', body: '' }))
   await context.route('**/iframe_api', (route) => route.fulfill({ contentType: 'text/javascript', body: `
     window.loads = []
+    window.starts = []
+    window.seconds = 0
     window.YT = { Player: class {
       constructor(frame, { events }) {
         window.fire = (name, data) => events[name]({ data })
         setTimeout(() => { events.onReady(); window.ready = true })
       }
-      loadVideoById(id) { window.loads.push(id); window.fire(window.blocked ? 'onAutoplayBlocked' : 'onStateChange', 1) }
+      getCurrentTime() { return window.seconds }
+      getVideoUrl() { return 'https://www.youtube.com/watch?v=' + window.loads.at(-1) }
+      loadVideoById({ videoId, startSeconds }) { window.loads.push(videoId); window.starts.push(startSeconds); window.seconds = startSeconds; window.fire(window.blocked ? 'onAutoplayBlocked' : 'onStateChange', 1) }
       playVideo() { window.fire('onStateChange', 1) }
       destroy() {}
     } }
@@ -317,6 +332,123 @@ const cases = {
     assert.equal(state.downloads <= 2, true, 'saving progress must not download the file again')
     await shot(page, 'reader-390')
     await context.close()
+  },
+  async resumesPdf() {
+    const book = pdf([...head(40, '/Font<</F1 5 0 R>>'), stream('BT /F1 40 Tf 60 700 Td (Page) Tj ET'), '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'])
+    const shared = []
+    const material = { total: 40, completed: 4 }
+    const first = await open({ ...file('a.pdf', book), material, places: shared, viewport: { width: 390, height: 844 } })
+    const at = (page, n) => page.getByRole('img', { name: `한국사 기본서 ${n}쪽` }).waitFor()
+    await first.page.goto(`${origin}/library/material`)
+    await drawn(first.page)
+    await at(first.page, 5)
+    await first.page.waitForTimeout(3500)
+    assert.deepEqual(first.state.saves, [], 'opening the file is not reading')
+    for (let i = 0; i < 6; i++) await first.page.keyboard.press('ArrowRight')
+    await at(first.page, 11)
+    await first.page.waitForTimeout(3500)
+    assert.deepEqual(first.state.saves, [['pdf', 11]], 'quick turns are saved once')
+    assert.equal(first.state.material.completed, 4, 'reading does not change study progress')
+    await first.page.keyboard.press('ArrowRight')
+    await first.page.reload()
+    await at(first.page, 12)
+    await shot(first.page, 'resume-pdf-390')
+
+    // 다른 기기에서 이어 보고, 오래 켜 둔 화면은 최신 위치를 덮지 않는다.
+    const second = await open({ ...file('a.pdf', book), material, places: shared })
+    await second.page.goto(`${origin}/library/material`)
+    await at(second.page, 12)
+    await second.page.getByLabel('쪽 번호').fill('30')
+    await second.page.getByLabel('쪽 번호').press('Enter')
+    await second.page.getByRole('link', { name: '책장으로 돌아가기' }).click()
+    await second.page.waitForURL(/library$/)
+    await second.page.waitForTimeout(300)
+    assert.equal(shared[0].place, 30, 'leaving saves without waiting')
+    await first.page.goto(`${origin}/library`)
+    await first.page.waitForTimeout(300)
+    assert.equal(shared[0].place, 30)
+    await first.page.goto(`${origin}/library/material`)
+    await at(first.page, 30)
+
+    // 서버에 저장하지 못해도 이 기기에서는 이어지고, 나중에 다시 보낸다.
+    first.state.failPlaces = true
+    await first.page.keyboard.press('ArrowRight')
+    await first.page.reload()
+    await first.page.getByText('보던 곳을 서버에서 읽지 못해').waitFor()
+    await at(first.page, 31)
+    first.state.failPlaces = false
+    await first.page.reload()
+    await at(first.page, 31)
+    assert.equal(shared[0].place, 31)
+    await first.page.goto(`${origin}/settings`)
+    await first.page.getByRole('button', { name: '로그아웃' }).click()
+    await first.page.waitForURL('**/login')
+    assert.equal(await first.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('planner-places')).length), 0)
+    await Promise.all([first.context.close(), second.context.close()])
+  },
+  async resumesVideo() {
+    const sections = Array.from({ length: 4 }, (_, i) => ({ id: `l${i + 1}`, title: `${i + 1}강 이야기`, range: '', done: false, durationSeconds: 1800, videoId: `video${String(i + 1).padStart(6, '0')}` }))
+    const content = { type: 'link', url: 'https://www.youtube.com/playlist?list=PL1234567890' }
+    const material = { kind: 'youtube', unit: '강', total: 4, sections }
+    const places = [{ item: 'video:video000002', place: 600, seenAt: '2026-01-01T00:00:00Z' }]
+    const { context, page, state } = await open({ content, material, places })
+    await fakeYouTube(context)
+    const visit = async (at = page) => { await at.goto(`${origin}/library/material`); await at.waitForFunction(() => window.ready) }
+    const current = (n, at = page) => at.getByRole('heading', { level: 2, name: `${n}강 이야기` }).waitFor()
+    const saved = (n) => state.places.find((p) => p.item === `video:video${String(n).padStart(6, '0')}`)?.place
+    const play = (seconds) => page.evaluate((s) => { window.fire('onStateChange', 1); window.seconds = s }, seconds)
+    await visit()
+    await current(2)
+    assert.match(await page.locator('iframe').getAttribute('src'), /video000002.*start=600/)
+    // 플레이어가 시작 위치를 먼저 알려 줘도, 광고가 나오는 동안의 0초는 저장하지 않는다.
+    await page.getByRole('button', { name: '1강 이야기 재생' }).click()
+    await page.getByRole('button', { name: '2강 이야기 재생' }).click()
+    assert.deepEqual(await page.evaluate(() => window.starts), [0, 600])
+    await page.waitForTimeout(5300)
+    await page.evaluate(() => { window.seconds = 0; window.fire('onStateChange', 2) })
+    await page.waitForTimeout(1300)
+    assert.equal(saved(2), 600)
+    // 일시정지
+    await play(700.8)
+    await page.evaluate(() => window.fire('onStateChange', 2))
+    await page.waitForTimeout(1300)
+    assert.equal(saved(2), 700)
+    // 재생 중에는 주기적으로 저장한다.
+    await play(710)
+    const before = state.saves.length
+    await page.waitForTimeout(21_000)
+    assert.equal(saved(2), 710)
+    assert.equal(state.saves.length, before + 1, 'an unchanged place is not saved again')
+    // 강의 전환과 완료 후 자동 이동
+    await play(720)
+    await page.getByRole('button', { name: '완료하고 다음 강의' }).click()
+    await current(3)
+    await page.waitForTimeout(300)
+    assert.deepEqual([saved(2), state.material.sections[1].done], [720, true])
+    await play(300)
+    await page.reload()
+    await page.waitForFunction(() => window.ready)
+    await current(3)
+    assert.match(await page.locator('iframe').getAttribute('src'), /video000003.*start=300/)
+    // 다른 기기
+    const other = await open({ content, material: { ...material, sections: state.material.sections }, places: state.places, viewport: { width: 390, height: 844 } })
+    await fakeYouTube(other.context)
+    await visit(other.page)
+    await current(3, other.page)
+    assert.match(await other.page.locator('iframe').getAttribute('src'), /start=300/)
+    await other.context.close()
+    // 끝까지 보면 다음에는 처음부터. 완료로 바꾸지는 않는다.
+    await page.evaluate(() => { window.loads.push('video000003'); window.fire('onStateChange', 1); window.seconds = 1799; window.fire('onStateChange', 0) })
+    await page.waitForTimeout(300)
+    assert.deepEqual([saved(3), state.material.sections[2].done], [0, false])
+    await context.close()
+
+    // 영상 하나짜리 자료
+    const single = await open({ content: { type: 'link', url: 'https://youtu.be/video000009' }, material: { kind: 'youtube', unit: '강', total: 1 }, places: [{ item: 'video:video000009', place: 90, seenAt: '2026-01-01T00:00:00Z' }] })
+    await fakeYouTube(single.context)
+    await visit(single.page)
+    assert.match(await single.page.locator('iframe').getAttribute('src'), /video000009.*start=90/)
+    await single.context.close()
   },
   async pageCount() {
     const pages = (n) => pdf([...head(n), stream('')])

@@ -111,6 +111,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | FilterTabs | 보기 전환, 목록 좁히기 |
 | Sheet | 추가와 수정 창. 데스크톱은 오른쪽, 모바일은 아래 |
 | Switch | 켜고 끄기 |
+| VideoFrame | 보던 곳부터 여는 유튜브 플레이어(`src/features/library`) |
 | LessonView | 강의 플레이어, 지금 강의와 완료 버튼. 자료 보기 화면에서만 쓴다(`src/features/library`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |

@@ -27,7 +27,7 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 | `src/components` | 공통 UI |
 | `src/data` | 데이터 접근, 진도·쪽수·파일 규칙, 오프라인 저장 |
 | `src/lib` | 날짜, 색, 도형, 알림 문장 |
-| `supabase/migrations` | DB 구조와 RPC, 001~014 |
+| `supabase/migrations` | DB 구조와 RPC, 001~015 |
 | `supabase/functions` | `resource-metadata`(교재·유튜브 조회), `study-push`(알림 발송) |
 | `tests` | 단위·DB 테스트. `tests/browser`는 Chrome 테스트 |
 
@@ -51,7 +51,7 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 | 캘린더 `/calendar` | 일·주·월, 끌어서 이동, 과목 필터, 매일·매주 반복 생성, 고정 일정, 쉬는 날, 잠금, 잰 시간 고치기, 확인 후 삭제(공부 기록은 남김) |
 | 프로젝트·목표 `/projects` `/goals` | 추가·수정·삭제, 전환, 끝내기와 다시 시작 |
 | 자료 `/library` | PDF·이미지·링크, 최대 50MB, 이어 올리기, 기기에만 저장, 용량 표시, PDF 쪽수 자동 반영, 목차 진도, 백준 문제 관리, 원본 내려받기 |
-| 자료 보기 `/library/:materialId` | PDF 보기와 진도 저장, 유튜브 강의 재생과 완료 연동 |
+| 자료 보기 `/library/:materialId` | PDF 보기와 진도 저장, 유튜브 강의 재생과 완료 연동, 보던 쪽과 재생 위치부터 이어보기(다른 기기와는 마이그레이션 015를 적용해야 이어짐) |
 | AI 매니저 `/manager` | 프롬프트 복사, JSON 가져오기와 검증, 승인, 변경 기록, 재조정 되돌리기 |
 | 리포트 `/report` | 일·주·월, 과목별 시간, 달성률, 연속 일수, 자료 진도 |
 | 설정 `/settings` | 쉬는 요일과 날짜, 공부 가능 시간, 자동 재조정, 푸시 알림, 오프라인 저장, 백업 및 내보내기(JSON, CSV, 원본 파일) |
@@ -73,7 +73,7 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 - 지난주, 지난달 리포트를 골라 보기
 - 백준 문제 자동 배정, 언어와 목표 난이도 설정
 - PDF 글자 검색과 필기, 암호 걸린 PDF
-- 영상에서 보던 위치 저장, 유료 강의 사이트 자동 분석
+- 유료 강의 사이트 자동 분석
 - 기간 교체로 바꾼 일정 되돌리기, 교재 표지 저장
 
 ## 운영 상태
@@ -83,7 +83,7 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 | 항목 | 상태 | 근거 |
 |---|---|---|
 | Cloudflare Pages | 내보내기와 공부 기록 보존(`0850f44`)까지 배포됨 | 2027-01-01 확인: Pages 배포 성공, 배포 파일에 새 코드가 있음 |
-| 마이그레이션 | 001~014 모두 적용 | 2027-01-01 확인 |
+| 마이그레이션 | 001~014 적용. **015(이어보기)는 적용 전** | 001~014는 2027-01-01 확인 |
 | DB 접근 제한 | public 표 14개 모두 RLS 켜짐, 로그인하지 않으면 권한 없음 | 2027-01-01 확인: 설정만. 계정 두 개로 교차 조회는 안 해 봄 |
 | Storage | `study-materials` 비공개, 파일당 50MB | 확인 |
 | `resource-metadata` | v8 동작 중, 로그인하지 않은 요청은 401 | 확인 |
@@ -107,14 +107,14 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 
 ## 확인한 것과 확인하지 않은 것
 
-### 테스트 결과 (2027-01-01, `441d094`. 병합한 `0850f44`와 내용이 같음)
+### 테스트 결과 (2027-01-01, 이어보기 #14)
 
 | 검사 | 결과 |
 |---|---|
-| `npm test` | 44개 통과 |
+| `npm test` | 51개 통과 |
 | `npm run build` | 통과. 큰 묶음 파일 경고만 있음 |
 | `tests/browser/smoke.mjs` | 통과 |
-| `tests/browser/library.mjs` | 15개 항목 통과 |
+| `tests/browser/library.mjs` | 17개 항목 통과 |
 | `tests/browser/layout.mjs` | 12개 화면 크기 통과(320~2560px). Safari 엔진은 390, 1440px만 |
 
 브라우저 테스트는 실제 서버 대신 테스트용 응답을 쓴다.
@@ -134,6 +134,7 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, 
 - 두 기기 사이의 동기화, 두 계정 사이의 접근 차단
 - 운영 환경에서 6MB가 넘는 파일의 올리기가 끊겼을 때 이어지는지
 - 국립중앙도서관 실제 응답
+- 이어보기: 실제 유튜브에서는 시작 위치가 적용되는 것까지만 확인했다. 재생이 흐르는 동안의 저장과 광고, 실제 두 기기는 확인하지 않음
 - Firefox, 화면 낭독기
 
 ## 해결한 주요 오류
@@ -228,7 +229,17 @@ PLANNER_PORT=4192 node tests/browser/layout.mjs 390x844,1440x900
 - 완료 표시는 `setSectionsDone`이 저장된 최신 목차를 읽어 해당 항목만 바꾼다. 두 기기에서 정확히 동시에 누르면 하나가 사라질 수 있다.
 - 강의를 완료해도 연결된 일정은 완료되지 않는다. 반대로 일정을 끝내면 강의는 완료로 보인다.
 - API를 받지 못하면 일반 iframe으로 재생한다. 이때는 자동 재생 차단과 영상 종료를 알 수 없다.
-- 한계: 영상 안에서 보던 위치는 저장하지 않는다.
+
+### 이어보기
+
+- PDF와 유튜브가 표 하나(`viewing_places`)를 함께 쓴다. 자료와 항목(`pdf`, `video:영상 ID`)마다 마지막 위치 하나만 둔다. 진도(`completed`, `sections.done`)는 건드리지 않는다.
+- 규칙은 `src/data/places.ts`, 연결은 `hooks.ts`의 `usePlaces`, 영상은 `VideoFrame.tsx`에 있다.
+- 저장 간격: 쪽은 넘긴 뒤 3초 안에 마지막 쪽만, 재생 중에는 15초에 한 번, 일시정지는 1초 뒤, 강의를 바꾸거나 화면을 떠나면 바로. 위치가 그대로면 보내지 않는다.
+- 여러 기기의 순서는 서버가 가린다. 기기 시계를 믿지 않도록 본 시각 대신 "본 지 지난 시간"을 보낸다(`save_viewing_place`).
+- 같은 위치를 `localStorage`에도 적어, 저장하지 못했으면 다시 열거나 온라인이 될 때 보낸다. 로그아웃하면 지운다.
+- 다시 열면 가장 최근에 보다 만 강의, 없으면 첫 미완료 강의다. 거의 끝(10초 이내)까지 본 영상은 처음부터 연다.
+- 플레이어는 재생 전과 광고 중에 시작 위치나 0초를 알려 줄 수 있어, 시작한 위치에서 시간이 실제로 흐른 다음에만 저장한다.
+- 한계: 영상 목록을 불러오지 않은 재생목록과, YouTube API를 받지 못해 일반 iframe으로 재생한 영상은 위치를 저장하지 못한다. PDF 파일을 바꿔도 보던 쪽은 남고, 새 파일의 쪽수를 넘으면 1쪽부터 연다. 내보내기에는 넣지 않는다.
 
 ### 고르는 창
 

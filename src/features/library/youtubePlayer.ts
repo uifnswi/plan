@@ -1,6 +1,8 @@
 /** YouTube IFrame Player API에서 쓰는 부분. https://developers.google.com/youtube/iframe_api_reference */
 export interface YouTubePlayer {
-  loadVideoById(videoId: string): void
+  loadVideoById(video: { videoId: string; startSeconds: number }): void
+  getCurrentTime(): number
+  getVideoUrl(): string
   playVideo(): void
   destroy(): void
 }

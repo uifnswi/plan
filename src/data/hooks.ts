@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react'
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
 import { queueCompletion } from './offline'
+import { createPlaces, mergePlaces, syncPlaces, type LocalPlaces, type Places } from './places'
 import { markSections } from './progress'
 import type { UploadOptions } from './repository'
 import type {
@@ -55,6 +57,51 @@ export const useFixedEvents = (from: string, to: string) =>
 export function useMaterials() {
   const project = useActiveProject()
   return useSuspenseQuery(read(['materials', project.id], () => repository.listMaterials(project.id))).data
+}
+/** 서버가 느려도 자료를 여는 것을 이보다 오래 막지 않는다. */
+const PLACES_TIMEOUT = 5_000
+
+/** 마지막으로 보던 곳. 열 때마다 서버에서 새로 읽고, 읽는 동안에는 null이다. wanted가 아니면 읽지 않는다. */
+export function usePlaces(materialId: string, wanted: boolean) {
+  const accountId = useAccount()?.id
+  const [places, setPlaces] = useState<Places | null>(null)
+  useEffect(() => {
+    let stopped = false
+    let opened: Places | undefined
+    const local: LocalPlaces | null = accountId ? { store: localStorage, account: accountId } : null
+    const open = async () => {
+      let server = null
+      if (wanted && navigator.onLine) {
+        const reading = (async () => {
+          // 이 기기에서 보내지 못한 기록부터 보내야 서버가 순서를 가려 준다.
+          if (local) await syncPlaces(local, repository.savePlace).catch(() => {})
+          return repository.listPlaces(materialId)
+        })()
+        const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), PLACES_TIMEOUT))
+        server = await Promise.race([reading, late]).catch(() => {
+          if (!stopped) notify('보던 곳을 서버에서 읽지 못해 이 기기의 기록으로 열었어요.')
+          return null
+        })
+      }
+      if (stopped) return
+      opened = createPlaces({ materialId, entries: mergePlaces(server, local, materialId), local, send: repository.savePlace })
+      setPlaces(opened)
+    }
+    void open()
+    const flush = () => void opened?.flush()
+    const leave = () => { if (document.visibilityState === 'hidden') flush() }
+    window.addEventListener('online', flush)
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', leave)
+    return () => {
+      stopped = true
+      flush()
+      window.removeEventListener('online', flush)
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', leave)
+    }
+  }, [materialId, accountId, wanted])
+  return places
 }
 /** 화면을 막지 않는다. 확인하지 못하면 null */
 export const useStorageUsage = () => useQuery(read(['storage-usage'], () => repository.getStorageUsage()))

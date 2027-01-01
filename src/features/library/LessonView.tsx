@@ -1,22 +1,19 @@
 import { Check, Play, SkipForward } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Button } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
+import type { Places } from '@/data/places'
 import { videoUrl } from '@/data/progress'
 import type { Material, Subject } from '@/data/types'
 import { duration } from '@/lib/date'
 import { totalSeconds } from './applyCatalog'
 import type { Lessons } from './useLessons'
-import { embedUrl, loadYouTubeApi, PlayerState, type YouTubePlayer } from './youtubePlayer'
-
-/** 자동 재생이 시작되지 않으면 이만큼 기다린 뒤 재생 버튼을 보여 준다. */
-const WAIT = 4000
-type Status = 'idle' | 'blocked' | 'ended' | 'refused'
+import { VideoFrame, type VideoStatus } from './VideoFrame'
 
 /** 강의 하나를 재생하고, 완료하면 다음 강의로 넘어간다. 영상이 끝나도 완료로 바꾸지 않는다. */
-export function LessonView({ material: m, subject, lessons: list }: { material: Material; subject: Subject; lessons: Lessons }) {
+export function LessonView({ material: m, subject, lessons: list, places }: { material: Material; subject: Subject; lessons: Lessons; places: Places }) {
   const { lessons, finished, current, next, allDone } = list
-  const [status, setStatus] = useState<Status>('idle')
+  const [status, setStatus] = useState<VideoStatus>('idle')
   const player = useRef<{ play: () => void }>(null)
   const done = finished.has(current.id)
   const linked = Boolean(m.completedByTask?.includes(current.id))
@@ -25,7 +22,7 @@ export function LessonView({ material: m, subject, lessons: list }: { material: 
   const toggle = (event: MouseEvent) => { if (event.detail < 2) list.toggle(current.id) }
   return (
     <div>
-      <LessonFrame key={m.id} videoId={current.videoId} title={current.title} plays={list.plays} onStatus={setStatus} controls={player} />
+      <VideoFrame key={m.id} videoId={current.videoId} title={current.title} places={places} duration={current.durationSeconds} plays={list.plays} onStatus={setStatus} controls={player} />
       <div role="status">
         {status === 'blocked' && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3">
@@ -61,71 +58,4 @@ export function LessonView({ material: m, subject, lessons: list }: { material: 
       {!allDone && !next && done && <p className="mt-6 text-muted">영상이 있는 강의는 모두 들었어요. 목차에 남은 항목은 직접 표시해 주세요.</p>}
     </div>
   )
-}
-
-interface FrameProps { videoId: string; title: string; plays: number; onStatus: (status: Status) => void; controls: React.RefObject<{ play: () => void } | null> }
-
-/** iframe은 API가 직접 지우므로 React 밖에서 만든다. API를 받지 못해도 영상은 볼 수 있다. */
-function LessonFrame({ videoId, title, plays, onStatus, controls }: FrameProps) {
-  const box = useRef<HTMLDivElement>(null)
-  const frame = useRef<HTMLIFrameElement>(null)
-  const player = useRef<YouTubePlayer>(null)
-  const mode = useRef<'loading' | 'api' | 'plain'>('loading')
-  const latest = useRef({ videoId, plays, onStatus })
-  const shown = useRef({ videoId, plays })
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => { latest.current = { videoId, plays, onStatus } })
-
-  // 고른 강의를 플레이어에 맞춘다. API를 받는 동안 고른 강의는 준비된 다음에 연다.
-  const sync = useRef(() => {
-    const { videoId: id, plays: count, onStatus: report } = latest.current
-    if (mode.current === 'loading' || (shown.current.videoId === id && shown.current.plays === count)) return
-    shown.current = { videoId: id, plays: count }
-    clearTimeout(timer.current)
-    report('idle')
-    if (mode.current === 'plain') { frame.current!.src = embedUrl(id, { autoplay: '1' }); return }
-    player.current!.loadVideoById(id)
-    timer.current = setTimeout(() => report('blocked'), WAIT)
-  })
-
-  useEffect(() => {
-    const element = document.createElement('iframe')
-    element.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
-    element.allowFullscreen = true
-    element.referrerPolicy = 'strict-origin-when-cross-origin'
-    element.className = 'aspect-video w-full bg-ink'
-    element.src = embedUrl(latest.current.videoId, { enablejsapi: '1', origin: window.location.origin })
-    shown.current = { videoId: latest.current.videoId, plays: 0 }
-    mode.current = 'loading'
-    frame.current = element
-    const holder = box.current!
-    holder.replaceChildren(element)
-    let stopped = false
-    const report = (status: Status) => { clearTimeout(timer.current); if (!stopped) latest.current.onStatus(status) }
-    loadYouTubeApi().then((api) => {
-      if (stopped) return
-      player.current = new api.Player(element, {
-        events: {
-          onReady: () => { if (!stopped) { mode.current = 'api'; sync.current() } },
-          onStateChange: ({ data }) => {
-            if (data === PlayerState.ended) report('ended')
-            else if (data === PlayerState.playing || data === PlayerState.buffering || data === PlayerState.paused) report('idle')
-          },
-          onError: () => report('refused'),
-          onAutoplayBlocked: () => report('blocked'),
-        },
-      })
-    }, () => { if (!stopped) { mode.current = 'plain'; sync.current() } })
-    return () => {
-      stopped = true
-      clearTimeout(timer.current)
-      player.current?.destroy()
-      player.current = null
-      holder.replaceChildren()
-    }
-  }, [])
-  useEffect(() => { if (frame.current) frame.current.title = title }, [title])
-  useEffect(() => { sync.current() }, [videoId, plays])
-  useEffect(() => { controls.current = { play: () => player.current?.playVideo() } }, [controls])
-  return <div ref={box} className="aspect-video w-full bg-ink" />
 }

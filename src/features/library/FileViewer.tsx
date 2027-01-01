@@ -7,13 +7,14 @@ import { acceptedFiles, checkFile, fileSize } from '@/data/fileRules'
 import { useAccount, useUpdateMaterial } from '@/data/hooks'
 import { keepsFiles, saveLocalFile, setKeepsFiles } from '@/data/localFiles'
 import { PAGE_UNIT, savedPages } from '@/data/pages'
+import { PAGE_WAIT, PDF_ITEM, type Places } from '@/data/places'
 import type { Material } from '@/data/types'
 import { notify } from '@/lib/notify'
 import { PdfView } from './PdfView'
 import { useMaterialFile } from './useMaterialFile'
 import { useRecordPages } from './usePdfPages'
 
-export function FileViewer({ material: m, pdf }: { material: Material; pdf: boolean }) {
+export function FileViewer({ material: m, pdf, places }: { material: Material; pdf: boolean; places: Places }) {
   const { file, error, ratio, retry } = useMaterialFile(m)
   const update = useUpdateMaterial()
   const record = useRecordPages()
@@ -34,7 +35,8 @@ export function FileViewer({ material: m, pdf }: { material: Material; pdf: bool
       <KeepOffer material={m} file={file} />
       {pdf ? (
         <PdfView
-          file={file} title={m.title} onPages={(count) => { if (savedPages(m.content) !== count) void record(m, count) }} startPage={pages ? m.completed + 1 : 1} savedPage={m.completed}
+          file={file} title={m.title} onPages={(count) => { if (savedPages(m.content) !== count) void record(m, count) }} savedPage={m.completed}
+          startPage={places.get(PDF_ITEM) ?? (pages ? m.completed + 1 : 1)} onPage={(page) => places.note(PDF_ITEM, page, PAGE_WAIT)}
           onSavePage={pages ? (page) => {
             if (page > m.total) notify(`전체 분량이 ${m.total}쪽으로 적혀 있어요. 위에서 먼저 고쳐 주세요.`)
             else update.mutate({ id: m.id, patch: { completed: page } }, { onSuccess: () => notify('진도를 저장했어요') })

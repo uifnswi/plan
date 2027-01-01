@@ -60,6 +60,8 @@ export const httpRepository: PlannerRepository = {
     request(`/materials/${id(m)}/file${query({ name: file.name, ...(options?.pages ? { pages: String(options.pages) } : {}) })}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }),
   recordPdfPages: (m, pages) => send('PATCH', `/materials/${id(m.id)}/file`, { pages }),
   getMaterialFile: (m) => requestFile(`/materials/${id(m.id)}/file`),
+  listPlaces: (m) => request(`/materials/${id(m)}/places`),
+  savePlace: (m, item, place, ageMs) => send('PUT', `/materials/${id(m)}/places/${id(item)}`, { place, ageMs }),
   getStorageUsage: async () => null,
   getExportSource: () => request('/export'),
 

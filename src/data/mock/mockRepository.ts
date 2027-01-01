@@ -1,5 +1,6 @@
 import { addDays, weekdayOf } from '@/lib/date'
 import { NotConnectedError, type AuthRepository, type PlannerRepository } from '../repository'
+import type { ViewingPlace } from '../places'
 import { markSections } from '../progress'
 import type { FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
@@ -20,6 +21,7 @@ let kept: KeptRecord[] = []
 const proposals = new Map<string, PlanProposal>()
 const history: PlanHistoryItem[] = []
 const files = new Map<string, File>()
+const places = new Map<string, ViewingPlace[]>()
 let sequence = 0
 const newId = (prefix: string) => `${prefix}-${++sequence}`
 
@@ -52,7 +54,7 @@ function removeMaterials(match: (m: Material) => boolean) {
   const ids = new Set(db.materials.filter(match).map((m) => m.id))
   db.materials = db.materials.filter((m) => !ids.has(m.id))
   for (const t of db.tasks) if (t.materialId && ids.has(t.materialId)) t.materialId = undefined
-  ids.forEach((id) => files.delete(id))
+  ids.forEach((id) => { files.delete(id); places.delete(id) })
 }
 function removeSubjects(ids: string[]) {
   db.tasks = db.tasks.filter((t) => !ids.includes(t.subjectId))
@@ -133,6 +135,14 @@ export const mockRepository: PlannerRepository = {
   recordPdfPages: ({ id }, pages) => {
     const material = db.materials.find((m) => m.id === id)
     if (material?.content?.type === 'file') material.content = { ...material.content, pages }
+    return reply(undefined)
+  },
+  listPlaces: (id) => reply(places.get(id) ?? []),
+  savePlace: (id, item, place, ageMs) => {
+    const list = places.get(id) ?? []
+    const seenAt = new Date(Date.now() - ageMs).toISOString()
+    const saved = list.find((p) => p.item === item)
+    if (!saved || saved.seenAt <= seenAt) places.set(id, [...list.filter((p) => p !== saved), { item, place, seenAt }])
     return reply(undefined)
   },
   getStorageUsage: async () => null,
