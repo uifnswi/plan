@@ -36,6 +36,7 @@ const exams = [day(15), day(400), day(-5), null, day(40), day(41), day(-20), day
 const subjects = exams.map((examDate, i) => ({
   id: `subject-${i}`, projectId: 'project', examDate, name: [LONG, UNBROKEN, '토익', '한능검'][i % 4], goal: [UNBROKEN, LONG, '800점', '1급'][i % 4], currentLevel: i % 2 ? LONG : '입문',
   priority: i % 3 + 1, minimumFrequency: '주 5회', note: i % 2 ? `${LONG} ${UNBROKEN}` : '', color: ['sky', 'lime', 'pink', 'lilac', 'apricot', 'butter'][i % 6], shape: ['scallop', 'blossom', 'clover', 'pebble', 'hexagon'][i % 5],
+  archivedAt: i > 7 ? `${day(-3)}T01:00:00Z` : null,
 }))
 const lessons = Array.from({ length: 160 }, (_, i) => ({ id: `lesson-${i}`, title: `${i + 1}강 ${i % 2 ? UNBROKEN : LONG}`, range: `${i + 1}강`, done: i < 3, durationSeconds: 36_000 + i, videoId: 'aaaaaaaaaaa', url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' }))
 const chapters = lessons.slice(0, 40).map(({ id, title, done }, i) => ({ id, title, done, range: `${i * 10 + 1}~${i * 10 + 10}쪽` }))
@@ -221,6 +222,7 @@ async function run(browser, size) {
     scrollTo(0, 0)
     return over > 0 ? [`bottom menu covers ${Math.round(over)}px`] : []
   }))
+  const permanent = async (name) => { await button(/영구 삭제$/).click(); await page.getByText('공부 시간과 타이머 기록').waitFor(); await inDialog(name) }
   const screens = {
     async today() {
       await go('/')
@@ -238,8 +240,8 @@ async function run(browser, size) {
       await button('일간', true).click(); await page.waitForTimeout(200)
       await page.locator('main .cursor-pointer.text-ink').first().click(); await inDialog('calendar editor', true)
     },
-    async goals() { await go('/goals'); await check('goals'); await bottom('goals'); await button(/목표 수정/).click(); await inDialog('goals editor', true) },
-    async projects() { await go('/projects'); await check('projects'); await bottom('projects'); await button(/ 수정$/).click(); await inDialog('projects editor', true) },
+    async goals() { await go('/goals'); await check('goals'); await bottom('goals'); await button(/목표 수정/).click(); await inDialog('goals editor', true); await button(/목표 수정/).click(); await permanent('goals delete') },
+    async projects() { await go('/projects'); await check('projects'); await bottom('projects'); await button(/ 수정$/).click(); await inDialog('projects editor', true); await button(/ 수정$/).click(); await permanent('projects delete') },
     async library() {
       await go('/library'); await check('library'); await bottom('library')
       await button(new RegExp(`${LONG} PDF, `)).click(); await check('library detail')
@@ -247,6 +249,7 @@ async function run(browser, size) {
       await button(/_final_v12 강의, /).click(); await check('library lessons')
       await button(/강의 수정$/).click(); await inDialog('library lessons editor')
       await button('자료 추가').click(); await inDialog('library new', true)
+      await button('보관한 과목', true).click(); await check('library archived')
       await button('코딩테스트', true).click(); await page.getByText('30000번').waitFor(); await check('library coding')
       await button('문제 등록').click(); await inDialog('library problem')
     },

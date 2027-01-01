@@ -1,5 +1,5 @@
 import { useCalendarController } from '@fullcalendar/react'
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { routes } from '@/app/routes'
@@ -35,7 +35,7 @@ export function CalendarPage() {
   const today = useToday()
   const project = useActiveProject()
   const settings = useSettings()
-  const { subjects, byId } = useSubjects()
+  const { subjects, archived, byId } = useSubjects()
   const compact = useIsMobile()
   const tight = useMediaQuery('(max-width: 1099px)')
   const controller = useCalendarController()
@@ -44,7 +44,9 @@ export function CalendarPage() {
 
   const from = addDays(project.startDate, -45)
   const to = addDays(project.endDate, 45)
-  const tasks = useProjectTasks()
+  const tasks = useProjectTasks({ archived: true })
+  const [showArchived, setShowArchived] = useState(false)
+  const canAdd = subjects.length > 0 && project.status === 'active'
   const fixedEvents = useFixedEvents(from, to)
 
   const [initialView] = useState<CalendarView>(compact ? 'timeGridDay' : 'timeGridWeek')
@@ -59,7 +61,7 @@ export function CalendarPage() {
   const add = (slot: TaskSlot) => { setAdding('task'); setEditor({ slot }) }
 
   const isRest = (date: string) => settings.restWeekdays.includes(weekdayOf(date)) || settings.restDates.includes(date)
-  const shown = tasks.filter((t) => !hidden.includes(t.subjectId))
+  const shown = tasks.filter((t) => !hidden.includes(t.subjectId) && (showArchived || !archived.some((s) => s.id === t.subjectId)))
   const editing = tasks.find((t) => t.id === editor?.taskId)
   const editingFixed = fixedEvents.find((e) => e.id === editor?.fixedId)
   const kindTabs = <div className="mb-5"><FilterTabs label="일정 종류" options={[{ value: 'task', label: '공부' }, { value: 'fixed', label: '고정 일정' }]} value={adding} onChange={setAdding} /></div>
@@ -80,7 +82,7 @@ export function CalendarPage() {
       </div>
       <div className="mt-4 flex items-center justify-between gap-3">
         <FilterTabs label="보기" options={views} value={range.view} onChange={(v) => controller.changeView(v)} />
-        <Button onClick={() => add(newSlot)} aria-label="일정 추가" className="max-sm:size-11 max-sm:!px-0" disabled={!subjects.length}><Plus size={19} /><span className="max-sm:sr-only">일정 추가</span></Button>
+        <Button onClick={() => add(newSlot)} aria-label="일정 추가" className="max-sm:size-11 max-sm:!px-0" disabled={!canAdd}><Plus size={19} /><span className="max-sm:sr-only">일정 추가</span></Button>
       </div>
       <div role="group" aria-label="과목 필터" className="-mx-5 mt-3 flex gap-1 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:mx-0 md:px-0">
         {subjects.map((s) => {
@@ -91,6 +93,11 @@ export function CalendarPage() {
             </button>
           )
         })}
+        {archived.length > 0 && (
+          <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)} className={`flex h-11 shrink-0 items-center gap-2 rounded-full px-3 hover:bg-ink/8 ${showArchived ? 'font-medium' : 'text-muted line-through'}`}>
+            <Archive size={20} strokeWidth={1.75} />보관한 과목
+          </button>
+        )}
       </div>
 
       {compact && range.view === 'timeGridDay' && (
@@ -114,7 +121,7 @@ export function CalendarPage() {
           onPickSlot={(slot, allDay) => {
             // 작은 화면의 월간 보기는 날짜를 고르는 용도다.
             if (compact && allDay) { controller.gotoDate(slot.date); controller.changeView('timeGridDay') }
-            else if (subjects.length) add(slot)
+            else if (canAdd) add(slot)
           }}
           onMove={(id, patch) => update.mutate({ id, patch })}
           onOpenFixed={(fixedId) => setEditor({ fixedId })}

@@ -31,7 +31,8 @@ export function ReportPage() {
   const w = words[range]
   const diff = soFar.studiedMinutes - report.previousStudiedMinutes
   const rate = soFar.taskCount ? Math.round((soFar.doneCount / soFar.taskCount) * 100) : 0
-  const bySubject = [...report.bySubject].sort((a, b) => b.studiedMinutes - a.studiedMinutes)
+  // 보관한 과목은 이 기간에 기록이 있을 때만 보여 준다.
+  const bySubject = report.bySubject.filter((x) => !byId(x.subjectId).archivedAt || x.studiedMinutes + x.plannedMinutes > 0).sort((a, b) => b.studiedMinutes - a.studiedMinutes)
   const most = Math.max(1, ...bySubject.flatMap((s) => [s.studiedMinutes, s.plannedMinutes]))
 
   return (
@@ -60,7 +61,7 @@ export function ReportPage() {
                 <li key={s.id} className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-4">
                   <SubjectShape shape={s.shape} color={s.color} fill={1} size={32} />
                   <div>
-                    <p className="font-semibold">{s.name}</p>
+                    <p className="font-semibold">{s.name}{s.archivedAt && <span className="text-caption font-normal text-muted"> 보관함</span>}</p>
                     <div className="relative mt-2 h-3.5">
                       <span className="absolute inset-y-0 left-0 rounded-r-full border border-ink" style={{ width: `${(x.studiedMinutes / most) * 100}%`, background: colorVar(s.color), visibility: x.studiedMinutes ? 'visible' : 'hidden' }} />
                       <span className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `calc(${(x.plannedMinutes / most) * 100}% - 2px)` }} />
@@ -111,7 +112,7 @@ export function ReportPage() {
                     <li key={m.id} className="border-b border-line py-4">
                       <div className="flex justify-between gap-3"><p className="font-medium">{m.title}</p><p className="shrink-0">{Math.round((progressOf(m).completed / progressOf(m).total) * 100)}%</p></div>
                       <div className="mt-2 h-2 bg-line"><div className="h-full border-r-2 border-ink" style={{ width: `${(progressOf(m).completed / progressOf(m).total) * 100}%`, background: colorVar(byId(m.subjectId).color) }} /></div>
-                      <p className="mt-1.5 text-caption text-muted">{byId(m.subjectId).name}, {progressOf(m).total}{m.unit} 중 {progressOf(m).completed}{m.unit}</p>
+                      <p className="mt-1.5 text-caption text-muted">{byId(m.subjectId).name}{byId(m.subjectId).archivedAt && '(보관함)'}, {progressOf(m).total}{m.unit} 중 {progressOf(m).completed}{m.unit}</p>
                     </li>
                   ))}
                 </ul>

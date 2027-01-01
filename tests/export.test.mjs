@@ -52,6 +52,21 @@ test('the JSON export keeps study data and progress without account or secret va
   assert.ok(!text.includes(uid))
 })
 
+test('archived subjects and projects stay in every export with their state', () => {
+  const archived = {
+    ...source,
+    projects: [{ ...source.projects[0], status: 'completed' }],
+    subjects: [{ ...source.subjects[0], archivedAt: '2027-01-06T00:00:00Z' }],
+  }
+  const data = buildExport(archived, '2027-01-07T00:00:00Z')
+  assert.equal(data.projects[0].status, 'completed')
+  assert.equal(data.subjects[0].archivedAt, '2027-01-06T00:00:00Z')
+  const before = buildExport(source, '2027-01-07T00:00:00Z')
+  for (const part of ['tasks', 'materials', 'baekjoonProblems', 'timerSessions', 'deletedTaskRecords']) assert.deepEqual(data[part], before[part])
+  assert.equal(scheduleCsv(archived), scheduleCsv(source))
+  assert.equal(studyCsv(archived), studyCsv(source))
+})
+
 test('ordinary lecture addresses stay usable', () => {
   const url = 'https://www.youtube.com/watch?v=aaaaaaaaaaa&list=PL1&index=3&t=10'
   assert.equal(withoutSecrets(url), url)

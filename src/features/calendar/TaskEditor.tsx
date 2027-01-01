@@ -22,7 +22,9 @@ import { notify } from '@/lib/notify'
 
 /** 일정 추가와 수정에 함께 쓴다. */
 export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slot?: TaskSlot; top?: ReactNode; onClose: () => void }) {
-  const { subjects, byId } = useSubjects()
+  const { subjects: open, archived, byId } = useSubjects()
+  // 보관한 과목에는 새로 넣을 수 없지만, 이미 그 과목인 일정은 그대로 둔다.
+  const subjects = [...open, ...archived.filter((s) => s.id === task?.subjectId)]
   const project = useActiveProject()
   const materials = useMaterials()
   const timer = useTimer()

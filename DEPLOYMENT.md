@@ -45,6 +45,8 @@
 
 화면을 먼저 배포해도 기존 기능은 동작합니다. 마이그레이션 `202612310012` 전에는 파일 한도가 10MB이고 서버 용량이 표시되지 않습니다. 함수를 다시 배포하기 전에는 재생목록이 50개까지만 조회되고 교재 제목 검색은 되지 않습니다. 운영 프로젝트에는 2026-12-31에 `202612310013`까지 적용하고 함수도 다시 배포했습니다. 2027-01-01에는 `202701010014`를 적용했습니다. 이 마이그레이션은 화면보다 먼저 적용해야 합니다. 없으면 리포트와 내보내기가 열리지 않습니다. 같은 날 `202701010015`(이어보기)도 적용했습니다. 이것이 없으면 화면은 열리지만 보던 곳이 그 기기에만 남습니다.
 
+**`202701010016_archive.sql`은 화면보다 먼저 적용해야 합니다.** 새 화면은 `subjects.archivedAt`을 읽으므로 이 열이 없으면 과목을 불러오지 못합니다. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
+
 ## Cloudflare Pages
 
 Pages에 GitHub 저장소를 연결하고 Node.js 22, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)

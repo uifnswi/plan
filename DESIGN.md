@@ -113,6 +113,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | Switch | 켜고 끄기 |
 | VideoFrame | 보던 곳부터 여는 유튜브 플레이어(`src/features/library`) |
 | LessonView | 강의 플레이어, 지금 강의와 완료 버튼. 자료 보기 화면에서만 쓴다(`src/features/library`) |
+| PermanentDelete | 과목과 프로젝트의 영구 삭제. 사라지는 것을 개수로 쓰고 확인하는 말을 적게 한다(`src/features/goals`). 그 밖의 삭제는 DeleteButton |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |
@@ -152,6 +153,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 - 해요체. 버튼은 누르면 일어날 일을 쓴다("공부 끝내기", "시험일 정하기").
 - 밀린 일정은 사실만 말한다("4일 밀림"). 다그치지 않는다.
 - 연결되지 않은 기능은 연결되지 않았다고 쓴다.
+- 치워 두는 것은 "보관", 되돌리는 것은 "다시 활성화", 기록까지 지우는 것은 "영구 삭제"로 쓴다. 보관은 되돌릴 수 있으므로 danger를 쓰지 않는다.
 
 ## 화면 폭
 

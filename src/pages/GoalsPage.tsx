@@ -1,14 +1,17 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Button } from '@/components/Button'
+import { routes } from '@/app/routes'
+import { Button, ButtonLink } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
-import { useSubjects, useToday } from '@/data/hooks'
+import { useArchiveSubject, useSubjects, useToday } from '@/data/hooks'
 import type { Subject } from '@/data/types'
 import { SubjectEditor, priorityLabel } from '@/features/goals/SubjectEditor'
 import { dDay, shortDate } from '@/lib/date'
+import { notify } from '@/lib/notify'
 
 export function GoalsPage() {
-  const { subjects } = useSubjects()
+  const { subjects, archived } = useSubjects()
+  const archive = useArchiveSubject()
   const today = useToday()
   const [editing, setEditing] = useState<Subject | 'new' | null>(null)
   const sorted = [...subjects].sort((a, b) => a.priority - b.priority)
@@ -21,7 +24,7 @@ export function GoalsPage() {
       </div>
       {subjects.length === 0 && (
         <div className="mt-10 border-t border-ink pt-8">
-          <p className="text-heading font-semibold">첫 과목을 추가해 주세요</p>
+          <p className="text-heading font-semibold">{archived.length ? '지금 공부하는 과목이 없어요' : '첫 과목을 추가해 주세요'}</p>
           <p className="mt-2 text-muted">현재 실력과 목표를 적어 두면 그에 맞춰 계획을 세울 수 있어요.</p>
         </div>
       )}
@@ -49,6 +52,27 @@ export function GoalsPage() {
           </li>
         ))}
       </ul>
+      {archived.length > 0 && (
+        <section aria-labelledby="archived" className="mt-20">
+          <h2 id="archived" className="border-b border-ink pb-4 text-heading font-semibold">보관한 과목</h2>
+          <ul>
+            {archived.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line py-5">
+                <div className="flex min-w-0 flex-1 basis-60 items-center gap-4">
+                  <SubjectShape shape={s.shape} color={s.color} fill={s.progress} size={48} className="shrink-0" />
+                  <div className="min-w-0"><h3 className="text-item font-semibold">{s.name}</h3><p className="text-muted">{s.goal}</p></div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" aria-label={`${s.name} 다시 활성화`} disabled={archive.isPending} onClick={() => archive.mutate({ id: s.id, archived: false }, { onSuccess: () => notify('과목을 다시 활성화했어요') })}>다시 활성화</Button>
+                  <ButtonLink variant="outline" to={routes.library.path} state={{ archived: true }} aria-label={`${s.name} 자료 보기`}>자료 보기</ButtonLink>
+                  <Button variant="quiet" aria-label={`${s.name} 목표 수정`} onClick={() => setEditing(s)}>수정</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-caption text-muted">공부한 시간은 리포트에 그대로 더해져요. 지난 일정은 캘린더의 ‘보관한 과목’에서 볼 수 있어요.</p>
+        </section>
+      )}
       {editing && <SubjectEditor subject={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   )

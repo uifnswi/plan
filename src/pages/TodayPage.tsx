@@ -17,17 +17,20 @@ export function TodayPage() {
   const today = useToday()
   const project = useActiveProject()
   const tasks = useTodayTasks()
-  const finishedToday = useProjectTasks().filter((t) => t.doneOn === today)
+  // 오늘 공부하고 나서 보관한 과목의 시간도 오늘 공부한 시간이다.
+  const allToday = useTodayTasks({ archived: true })
+  const finishedToday = useProjectTasks({ archived: true }).filter((t) => t.doneOn === today)
   const { subjects, byId } = useSubjects()
   const { task: active } = useTimer()
   const live = useStudiedSeconds(active)
   const [adding, setAdding] = useState(false)
   const { month, day, weekday } = dateParts(today)
   const planned = tasks.reduce((sum, t) => sum + t.plannedMinutes, 0)
-  const timed = tasks.reduce((sum, t) => sum + (t.id === active?.id ? live - t.loggedSeconds : t.studiedSeconds), 0)
+  const timed = allToday.reduce((sum, t) => sum + (t.id === active?.id ? live - t.loggedSeconds : t.studiedSeconds), 0)
   // 오늘 일정을 지워도 오늘 공부한 시간은 줄지 않는다.
   const kept = useKeptRecords().reduce((sum, k) => sum + (k.date === today ? k.studiedSeconds : 0) + (k.doneOn === today ? k.loggedSeconds : 0), 0)
   const studied = finishedToday.reduce((sum, t) => sum + t.loggedSeconds, timed + kept) / 60
+  const canAdd = subjects.length > 0 && project.status === 'active'
   const left = tasks.filter((t) => !t.done).length
 
   return (
@@ -40,7 +43,7 @@ export function TodayPage() {
           </h1>
           <div className="flex items-end border-b-2 border-ink">
             <span aria-hidden="true" className="-mb-[0.105em] -ml-[0.04em] text-[43vw] lg:text-[clamp(15rem,25vw,23rem)] leading-[0.92] font-semibold tracking-[-0.075em]">{day}</span>
-            <div className="ml-3 min-w-0 flex-1 md:ml-6"><DayPile tasks={tasks} extra={finishedToday.filter((t) => t.date !== today)} subjectOf={byId} /></div>
+            <div className="ml-3 min-w-0 flex-1 md:ml-6"><DayPile tasks={tasks} extra={finishedToday.filter((t) => t.date !== today && subjects.some((s) => s.id === t.subjectId))} subjectOf={byId} /></div>
           </div>
           <p className="mt-6 text-heading font-semibold tracking-tight">{planned ? `${duration(planned)} 중 ${duration(studied)} 공부했어요` : studied ? `${duration(studied)} 공부했어요` : '쉬거나, 하고 싶은 공부를 넣어 보세요'}</p>
           <div className="mt-6"><NowBar subjectOf={byId} /></div>
@@ -48,15 +51,15 @@ export function TodayPage() {
         <section aria-labelledby="plan">
           <div className="flex items-center justify-between gap-3 border-b border-ink pb-4">
             <h2 id="plan" className="text-heading font-semibold">{left ? `오늘 할 공부 ${left}개 남음` : tasks.length ? '오늘 공부를 모두 마쳤어요' : '오늘은 잡힌 공부가 없어요'}</h2>
-            {subjects.length > 0 && <Button variant="quiet" size="icon" aria-label="오늘 일정 추가" onClick={() => setAdding(true)} className="-my-1 -mr-2"><Plus size={22} /></Button>}
+            {canAdd && <Button variant="quiet" size="icon" aria-label="오늘 일정 추가" onClick={() => setAdding(true)} className="-my-1 -mr-2"><Plus size={22} /></Button>}
           </div>
           {subjects.length === 0 && <div className="py-6"><p className="mb-4">과목과 목표를 먼저 정하면 일정을 넣을 수 있어요.</p><ButtonLink to={routes.goals.path}>과목 추가하러 가기</ButtonLink></div>}
           <TaskList tasks={tasks} subjectOf={byId} />
         </section>
       </div>
       <OtherDays subjectOf={byId} />
-      {subjects.length > 0 && <Pace project={project} subjects={subjects} today={today} />}
-      <ManagerEntry />
+      {canAdd && <Pace project={project} subjects={subjects} today={today} />}
+      {project.status === 'active' && <ManagerEntry />}
       {adding && <TaskEditor slot={{ date: today, startTime: '19:00', plannedMinutes: 60 }} onClose={() => setAdding(false)} />}
     </div>
   )
