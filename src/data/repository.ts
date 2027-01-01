@@ -3,8 +3,8 @@ import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type { EventChange, EventTarget, RepeatGuards, TaskChange, TaskTarget } from './repeats'
 import type {
-  Account, AiConnection, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
-  PlanProposal, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
+  Account, AiConnection, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
+  PlanProposal, ProblemAssignment, ProblemAttempt, ProblemQuery, ProblemResult, ProblemSearch, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
 } from './types'
 
 export interface DownloadOptions { onProgress?: (ratio: number) => void; signal?: AbortSignal }
@@ -80,6 +80,26 @@ export interface PlannerRepository {
   savePlace: SendPlace
   /** 서버 전체의 파일 용량. 알 수 없으면 null */
   getStorageUsage(): Promise<StorageUsage | null>
+
+  listProblems(projectId: string): Promise<BaekjoonProblem[]>
+  /** number를 주면 이미 있는 문제를 고친다. */
+  saveProblem(projectId: string, data: Partial<Pick<BaekjoonProblem, 'number' | 'title' | 'difficulty' | 'category' | 'solvedOn'>>, number?: number): Promise<void>
+  /** 풀이 기록도 함께 지운다. 연결된 일정은 남긴다. */
+  deleteProblem(projectId: string, number: number): Promise<void>
+  /** 모든 프로젝트에 있는 문제 번호. 추천에서 뺀다. */
+  listKnownProblems(): Promise<number[]>
+  listAttempts(projectId: string): Promise<ProblemAttempt[]>
+  /** 아직 정하지 않았으면 null */
+  getCodingSettings(projectId: string): Promise<CodingSettings | null>
+  saveCodingSettings(projectId: string, settings: Omit<CodingSettings, 'levelSetAt'>, dailyGoal: number): Promise<void>
+  /** solved.ac에서 조건에 맞는 문제를 찾는다. 조회하지 못하면 전에 저장한 문제를 준다. */
+  findProblems(queries: ProblemQuery[]): Promise<ProblemSearch>
+  /** 문제와 일정을 함께 만든다. 하나라도 넣을 수 없으면 하나도 만들지 않는다. */
+  assignProblems(projectId: string, entries: ProblemAssignment[]): Promise<void>
+  /** 풀이 결과를 남기고 연결된 일정을 끝낸다. 이미 있는 푼 날짜는 바꾸지 않는다. */
+  recordProblemResult(projectId: string, number: number, result: ProblemResult, triedOn: string, loggedSeconds: number): Promise<void>
+  /** 이 기록이 정한 푼 날짜만 되돌린다. 일정과 공부 시간은 남는다. */
+  removeProblemResult(projectId: string, attemptId: string): Promise<void>
 
   getReport(projectId: string, period: ReportPeriod): Promise<Report>
   /** 이번 주에 과목마다 최소 학습 빈도를 얼마나 채웠는지. 보관한 과목은 빼고, 보관한 프로젝트면 빈 목록이다. */

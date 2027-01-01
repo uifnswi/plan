@@ -117,6 +117,10 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | PermanentDelete | 과목과 프로젝트의 영구 삭제. 사라지는 것을 개수로 쓰고 확인하는 말을 적게 한다(`src/features/goals`). 그 밖의 삭제는 DeleteButton |
 | RepeatReview | 반복 일정을 만들거나 바꾸기 전의 확인. 범위, 대상과 제외 개수, 날짜마다 빠지는 이유를 보여 준다. 편집 창 안에서 이어지고 돌아가면 적던 값이 남는다(`src/features/calendar`) |
 | StudyWeek | 한 주에 공부한 날. 공부한 날만 과목 색이 차고, 목표를 채운 주에는 웃는다(`src/features/goals`) |
+| Recommend | 추천 문제를 일정에 넣기 전의 확인. 날짜와 시각, 난이도와 종류(복습·적정·도전), 바꾸기와 빼기(`src/features/coding`) |
+| HiddenTypes | 풀기 전에 숨긴 알고리즘 유형. "유형 보기"를 누른 문제만 보여 준다. 추천한 문제의 유형을 쓰는 곳에는 모두 이것을 쓴다(`src/features/coding`) |
+| ProblemResultSheet | 풀이 결과 네 가지와 푼 날, 공부한 시간(`src/features/coding`) |
+| TypeList | 유형마다 이름, 성공률 막대, 푼 횟수. 막대는 코딩테스트 과목 색 하나만 쓴다(`src/features/coding`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |

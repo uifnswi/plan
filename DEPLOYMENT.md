@@ -78,6 +78,26 @@ GitHub 기본 브랜치를 `develop`으로 바꾸기 전에 기존 PR의 base, �
 - 순서: 마이그레이션 적용 → `develop` 병합(Pages 자동 배포) → 반복 생성, 범위별 수정·삭제 확인. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
 - 화면을 되돌려야 하면 이전 배포로 돌립니다. 열과 함수는 남겨 두어도 예전 화면에 영향이 없습니다.
 
+**`202701010019_problem_recommendation.sql`은 화면보다 먼저 적용해야 합니다. 운영에는 아직 적용하지 않았습니다.** 새 화면은 `baekjoon_problems.level`과 새 표를 읽으므로, 없으면 코딩테스트 탭, 리포트의 코딩테스트, 내보내기가 열리지 않습니다.
+
+- 하는 일: `baekjoon_problems`에 열 5개와 색인을 더하고, 표 `coding_settings`, `baekjoon_attempts`, `solved_requests`와 함수 4개, 트리거 함수 1개를 만듭니다. 기존 행의 번호, 제목, 난이도, 유형, 푼 날짜는 바꾸지 않습니다.
+- 잠금: 열과 색인을 더하는 동안 `baekjoon_problems`의 읽기와 쓰기가 잠깐 멈춥니다.
+- 순서: 마이그레이션 적용 → 함수 배포 → `develop` 병합(Pages 자동 배포) → 시크릿 등록. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
+- 화면을 되돌려야 하면 이전 배포로 돌립니다. 열과 표는 남겨 두어도 예전 화면에 영향이 없습니다.
+
+## solved.ac 문제 조회
+
+1. 운영자가 solved.ac에 로그인해 [개발자 약관](https://solved.ac/developer-terms)을 읽고 [앱을 등록](https://backstage.solved.ac/developer/apps)해 Client ID와 Secret을 받습니다. 무료입니다.
+2. 두 값은 Supabase Secrets에만 둡니다. `VITE_`로 시작하는 환경변수나 저장소에 넣지 않습니다.
+
+   ```sh
+   npx supabase secrets set SOLVED_AC_CLIENT_ID=발급받은값 SOLVED_AC_CLIENT_SECRET=발급받은값
+   npx supabase functions deploy solved-problems
+   ```
+3. 코딩테스트 탭에서 추천을 받아 봅니다. 키가 없으면 "solved.ac 연결이 아직 설정되지 않았어요"라고 나오고, 문제 등록과 풀이 기록은 그대로 쓸 수 있습니다.
+
+API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer/docs)에 있습니다. 검색 한 번은 3단위이고 앱마다 초당 2단위씩 회복됩니다.
+
 ## Cloudflare Pages
 
 Pages에 GitHub 저장소를 연결하고 Node.js 22.19 이상, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`와 `VITE_PUSH_VAPID_PUBLIC_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)

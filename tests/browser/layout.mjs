@@ -70,7 +70,10 @@ const tables = {
     { id: 'b', projectId: null, subjectId: 'subject-1', startedAt: `${day(-15)}T01:00:00Z`, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-15)}T01:00:00Z` },
     { id: 'c', projectId: 'project', subjectId: null, startedAt: null, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-12)}T01:00:00Z` },
   ],
-  baekjoon_problems: Array.from({ length: 30 }, (_, i) => ({ number: 30_000 + i, title: i % 2 ? LONG : UNBROKEN, difficulty: '플래티넘 V', category: LONG, url: 'https://www.acmicpc.net/problem/1000', solvedOn: i % 3 ? null : today })),
+  baekjoon_problems: Array.from({ length: 30 }, (_, i) => ({ number: 30_000 + i, title: i % 2 ? LONG : UNBROKEN, difficulty: '플래티넘 V', category: LONG, url: 'https://www.acmicpc.net/problem/1000', solvedOn: i % 3 ? null : today,
+    level: i % 2 ? 18 : null, tags: ['dp', 'bfs', 'shortest_path'], kind: ['fit', 'review', 'stretch', null][i % 4], assignedFor: i % 4 === 3 ? null : today, taskId: i % 4 === 3 ? null : `task-${i}` })),
+  coding_settings: [{ subjectId: 'subject-0', language: UNBROKEN.slice(0, 30), currentLevel: null, targetLevel: 20, mode: 'pick', tags: ['dp', 'bfs'], minutes: 40, startTime: '19:00', levelSetAt: `${day(-30)}T00:00:00Z` }],
+  baekjoon_attempts: Array.from({ length: 20 }, (_, i) => ({ id: `attempt-${i}`, number: 30_000 + i, result: ['alone', 'hint', 'solution', 'failed'][i % 4], triedOn: day(-(i % 5)), taskId: null, createdAt: `${day(-(i % 5))}T01:00:00Z` })),
   push_subscriptions: [{ daily_time: '08:30:00', weekly: true }],
 }
 async function open(browser, viewport, signedIn = true) {
@@ -85,6 +88,7 @@ async function open(browser, viewport, signedIn = true) {
     const name = url.pathname.split('/').at(-1)
     if (name === 'user') return route.fulfill({ json: user, headers })
     if (name === 'storage_usage') return route.fulfill({ json: { usedBytes: 900_000_000, ownBytes: 900_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 }, headers })
+    if (name === 'solved-problems') return route.fulfill({ json: { reason: 'unavailable', pools: request.postDataJSON().queries.map((q, n) => ({ ...q, stale: true, savedAt: `${day(-9)}T00:00:00Z`, problems: Array.from({ length: 12 }, (_, i) => ({ number: 40_000 + n * 100 + i, title: i % 2 ? LONG : UNBROKEN, level: q.low, tags: [q.tag] })) })) }, headers })
     let rows = tables[name] ?? []
     const id = url.searchParams.get('id')
     if (id?.startsWith('eq.')) rows = rows.filter((row) => row.id === id.slice(3))
@@ -265,6 +269,13 @@ async function run(browser, size) {
       await button('보관한 과목', true).click(); await check('library archived')
       await button('코딩테스트', true).click(); await page.getByText('30000번').waitFor(); await check('library coding')
       await button('문제 등록').click(); await inDialog('library problem')
+      await button('학습 설정 바꾸기').click(); await page.locator('dialog[open] summary').first().click().catch(() => {}); await inDialog('coding settings', true)
+      await button(/번 결과 적기$/).click(); await inDialog('coding result', true)
+      await button(/번 풀이 완료$/).click(); await inDialog('coding solved')
+      await button('문제 추천받기').click(); await inDialog('coding recommend', true)
+      await button('문제 추천받기').click(); await button('추천받기', true).click(); await page.locator('dialog[open] ol > li').first().waitFor()
+      for (const types of await page.locator('dialog[open]').getByRole('button', { name: /유형 보기$/ }).all()) await types.click().catch(() => {})
+      await inDialog('coding picks')
     },
     async reader() {
       for (const id of ['pdf', 'playlist', 'video', 'site', 'empty']) {

@@ -51,7 +51,7 @@ export function LibraryPage() {
         </div>
       </div>
       <StorageWarning />
-      {filter === 'coding' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <BaekjoonProblems />}
+      {filter === 'coding' && <Suspense fallback={<Loading />}><BaekjoonProblems /></Suspense>}
       {shown.length === 0 && (
         <div className="mt-12 border-t border-ink pt-8">
           <p className="text-heading font-semibold">{filter === 'archived' ? '보관한 과목에는 자료가 없어요' : materials.some((m) => !isArchived(m)) ? '이 종류의 자료가 없어요' : '책장이 비어 있어요'}</p>

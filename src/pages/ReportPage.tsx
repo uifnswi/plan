@@ -1,9 +1,10 @@
-import { useDeferredValue, useState } from 'react'
+import { Suspense, useDeferredValue, useState } from 'react'
 import { SubjectShape } from '@/components/SubjectShape'
 import { useMaterials, useReport, useSubjects, useToday } from '@/data/hooks'
 import { progressOf } from '@/data/progress'
 import { periodOf } from '@/data/report'
 import type { Material, Report, ReportPeriod } from '@/data/types'
+import { CodingReport } from '@/features/coding/CodingReport'
 import { Frequency } from '@/features/report/Frequency'
 import { PeriodPicker } from '@/features/report/PeriodPicker'
 import { StudyChart } from '@/features/report/StudyChart'
@@ -116,6 +117,7 @@ export function ReportPage() {
       </div>
 
       <Frequency report={report} subjects={bySubject.map((x) => byId(x.subjectId))} />
+      <Suspense fallback={null}><CodingReport report={report} /></Suspense>
 
       <section aria-labelledby="materials" className="mt-20">
         <h2 id="materials" className="text-heading font-semibold">{report.isNow ? '자료 진도' : '지금 자료 진도'}</h2>

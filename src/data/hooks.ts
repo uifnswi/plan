@@ -10,7 +10,7 @@ import type { EventChange, EventTarget, TaskChange, TaskTarget } from './repeats
 import type { UploadOptions } from './repository'
 import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
-  FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportPeriod, Settings, StudyTask, Subject,
+  CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
@@ -194,6 +194,21 @@ export function useWeeklyFrequency() {
   return useQuery(read(['report', project.id, 'frequency', today], () => repository.getWeeklyFrequency(project.id))).data ?? []
 }
 
+/** 백준 문제. 읽는 동안과 오류는 화면이 따로 보여 준다. */
+export function useProblems(wanted = true) {
+  const project = useActiveProject()
+  return useQuery({ ...read(['baekjoon', project.id], () => repository.listProblems(project.id)), enabled: wanted })
+}
+export function useAttempts(wanted = true) {
+  const project = useActiveProject()
+  return useQuery({ ...read(['coding-attempts', project.id], () => repository.listAttempts(project.id)), enabled: wanted })
+}
+/** 학습 설정. 아직 정하지 않았으면 data가 null이다. */
+export function useCodingSettings() {
+  const project = useActiveProject()
+  return useQuery(read(['coding-settings', project.id], () => repository.getCodingSettings(project.id)))
+}
+
 /** 모든 프로젝트에서 파일을 올린 자료 */
 export function useFileMaterials() {
   const projects = useProjects()
@@ -235,7 +250,7 @@ function useTaskMutation<V extends { id: string }>(
       // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
       if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
       else void client.invalidateQueries({ queryKey: ['tasks'], predicate: ({ queryKey }) => queryKey[2] === 'other-days' })
-      for (const key of ['report', 'kept-records', 'running-timer']) void client.invalidateQueries({ queryKey: [key] })
+      for (const key of ['report', 'kept-records', 'running-timer', 'baekjoon']) void client.invalidateQueries({ queryKey: [key] })
       void client.invalidateQueries({ queryKey: ['subjects'] })
       void client.invalidateQueries({ queryKey: ['materials'] })
     },
@@ -425,6 +440,38 @@ export function useRepeatSource(repeatId?: string | null) {
     staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, networkMode: 'always',
   })
 }
+type ProblemInput = Parameters<typeof repository.saveProblem>[1]
+export function useSaveProblem() {
+  const project = useActiveProject()
+  return useSave((v: { data: ProblemInput; number?: number }) => repository.saveProblem(project.id, v.data, v.number), ['baekjoon'], '문제를 저장하지 못했어요. 이미 등록한 번호인지 확인해 주세요.')
+}
+export function useDeleteProblem() {
+  const project = useActiveProject()
+  return useSave((number: number) => repository.deleteProblem(project.id, number), ['baekjoon', 'coding-attempts'], '문제를 삭제하지 못했어요.')
+}
+export function useSaveCodingSettings() {
+  const project = useActiveProject()
+  return useSave((v: { settings: Omit<CodingSettings, 'levelSetAt'>; dailyGoal: number }) => repository.saveCodingSettings(project.id, v.settings, v.dailyGoal), ['coding-settings', 'projects', 'project'])
+}
+/** 추천 직전에 이미 있는 번호를 새로 읽는다. 실패는 부르는 화면이 알린다. */
+export const useKnownProblems = () => useMutation({ networkMode: 'always', mutationFn: () => repository.listKnownProblems() })
+export const useFindProblems = () => useMutation({ networkMode: 'always', mutationFn: (queries: ProblemQuery[]) => repository.findProblems(queries) })
+export function useAssignProblems() {
+  const project = useActiveProject()
+  return useSave((entries: ProblemAssignment[]) => repository.assignProblems(project.id, entries), ['baekjoon', 'tasks', 'subjects', 'report', 'plan-history'],
+    '일정에 넣지 못해 아무것도 바꾸지 않았어요. 그사이 달라진 일정이 있을 수 있으니 다시 추천받아 주세요.')
+}
+export function useRecordProblem() {
+  const project = useActiveProject()
+  return useSave((v: { number: number; result: ProblemResult; triedOn: string; loggedSeconds: number }) =>
+    repository.recordProblemResult(project.id, v.number, v.result, v.triedOn, v.loggedSeconds),
+  ['baekjoon', 'coding-attempts', 'tasks', 'subjects', 'report', 'running-timer', 'timer-records'])
+}
+export function useRemoveAttempt() {
+  const project = useActiveProject()
+  return useSave((id: string) => repository.removeProblemResult(project.id, id), ['baekjoon', 'coding-attempts'], '기록을 지우지 못했어요. 다시 시도해 주세요.')
+}
+
 const repeatFailure = '저장하지 못해 아무것도 바꾸지 않았어요. 그사이 달라진 일정이 있는지 다시 확인해 주세요.'
 const taskStale = ['tasks', 'subjects', 'report']
 export function useCreateRepeatedTasks() {

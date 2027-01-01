@@ -70,6 +70,18 @@ export const httpRepository: PlannerRepository = {
   getStorageUsage: async () => null,
   getExportSource: () => request('/export'),
 
+  listProblems: (p) => request(`/projects/${id(p)}/problems`),
+  saveProblem: (p, data, number) => number === undefined ? send('POST', `/projects/${id(p)}/problems`, data) : send('PATCH', `/projects/${id(p)}/problems/${number}`, data),
+  deleteProblem: (p, number) => send('DELETE', `/projects/${id(p)}/problems/${number}`),
+  listKnownProblems: () => request('/problems/numbers'),
+  listAttempts: (p) => request(`/projects/${id(p)}/problem-attempts`),
+  getCodingSettings: (p) => request(`/projects/${id(p)}/coding-settings`),
+  saveCodingSettings: (p, settings, dailyGoal) => send('PUT', `/projects/${id(p)}/coding-settings`, { ...settings, dailyGoal }),
+  findProblems: (queries) => send('POST', '/problems/search', { queries }),
+  assignProblems: (p, entries) => send('POST', `/projects/${id(p)}/problem-assignments`, { entries }),
+  recordProblemResult: (p, number, result, triedOn, loggedSeconds) => send('POST', `/projects/${id(p)}/problems/${number}/attempts`, { result, triedOn, loggedSeconds }),
+  removeProblemResult: (p, attemptId) => send('DELETE', `/projects/${id(p)}/problem-attempts/${id(attemptId)}`),
+
   getReport: (p, { range, from, to }) => request(`/projects/${id(p)}/report${query({ range, from, to })}`),
   getWeeklyFrequency: (p) => request(`/projects/${id(p)}/weekly-frequency`),
 

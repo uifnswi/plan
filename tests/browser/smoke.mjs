@@ -62,6 +62,11 @@ try {
       }
       rows = problems
     }
+    if (resource === 'record_problem_result') {
+      const { problem_number, outcome, tried_on } = request.postDataJSON()
+      if (outcome !== 'failed') problems.find((problem) => problem.number === problem_number).solvedOn = tried_on
+      return route.fulfill({ json: null, headers })
+    }
     if (resource === 'study_tasks') {
       if (request.method() === 'PATCH') {
         completionRequests++
@@ -138,8 +143,10 @@ try {
   const problem = page.getByRole('link', { name: '1000번 A+B' })
   await problem.waitFor()
   assert.equal(await problem.getAttribute('href'), 'https://www.acmicpc.net/problem/1000')
-  await page.getByRole('button', { name: '완료로 표시' }).click()
-  await page.getByRole('button', { name: '풀이 완료' }).waitFor()
+  await page.getByRole('button', { name: '1000번 결과 적기' }).click()
+  await page.getByRole('radio', { name: /혼자 해결/ }).check()
+  await page.getByRole('dialog').getByRole('button', { name: '결과 적기', exact: true }).click()
+  await page.getByRole('button', { name: '1000번 풀이 완료' }).waitFor()
   assert.equal(problems[0].solvedOn, now)
   console.log('Chromium mobile viewport: auth gate, offline reload and reconnect, and Baekjoon registration and completion passed (fixture API).')
 } finally {

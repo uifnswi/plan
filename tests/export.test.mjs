@@ -23,6 +23,8 @@ const source = {
     content: { type: 'link', url: 'https://me:LEAK@a.test/watch?list=PL1&access_token=LEAK#id_token=LEAK' },
   }],
   problems: [{ projectId: 'p', number: 1000, title: 'A+B', difficulty: '브론즈 V', category: '수학', url: 'https://www.acmicpc.net/problem/1000', solvedOn: null }],
+  attempts: [{ projectId: 'p', id: 'try', number: 1000, result: 'hint', triedOn: '2027-01-05', createdAt: '2027-01-05T00:00:00Z' }],
+  codingSettings: [{ projectId: 'p', subjectId: 's', language: 'Python', currentLevel: null, targetLevel: 8, mode: 'auto', tags: [], minutes: 40, startTime: '19:00', levelSetAt: '2027-01-05T00:00:00Z' }],
   sessions: [
     { id: 'a', taskId: 'timed', kind: 'study', startedAt: at(9, 0), endedAt: at(9, 5), creditedSeconds: null },
     { id: 'b', taskId: 'timed', kind: 'break', startedAt: at(9, 5), endedAt: at(9, 10), creditedSeconds: null },
@@ -47,6 +49,7 @@ test('the JSON export keeps study data and progress without account or secret va
   assert.equal(data.timerSessions.length, 4)
   assert.equal(data.deletedTaskRecords[0].sessions.length, 1)
   assert.equal(data.baekjoonProblems.length, 1)
+  assert.deepEqual([data.baekjoonAttempts[0].result, data.codingSettings[0].language], ['hint', 'Python'])
   assert.deepEqual(data.archivePeriods, source.archivePeriods)
   assert.deepEqual(data.settings.restWeekdays, [0])
   const text = JSON.stringify(data)

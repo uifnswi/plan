@@ -133,6 +133,68 @@ export interface BaekjoonProblem {
   category: string
   url: string
   solvedOn: string | null
+  /** solved.ac 난이도. 1은 브론즈 V, 30은 루비 I. 직접 적은 문제는 null */
+  level?: number | null
+  /** solved.ac 유형의 이름표. 직접 적은 문제는 비어 있다. */
+  tags?: string[]
+  /** 추천해서 배정한 문제의 종류. 직접 적었으면 null */
+  kind?: ProblemKind | null
+  /** 처음 배정한 날짜. 일정을 옮겨도 바뀌지 않는다. */
+  assignedFor?: string | null
+  /** 연결된 일정. 일정을 지우면 null */
+  taskId?: string | null
+}
+/** 복습, 적정, 도전 */
+export type ProblemKind = 'review' | 'fit' | 'stretch'
+/** 혼자 해결, 힌트 참고, 해설 참고, 해결 실패 */
+export type ProblemResult = 'alone' | 'hint' | 'solution' | 'failed'
+export interface ProblemAttempt {
+  id: string
+  number: number
+  result: ProblemResult
+  triedOn: string
+  createdAt: string
+}
+/** 프로젝트마다 하나. 하루 목표 문제 수는 Project.dailyProblemMinimum에 있다. */
+export interface CodingSettings {
+  /** 일정을 넣을 과목 */
+  subjectId: SubjectId | null
+  language: string
+  /** 잘 모르면 null */
+  currentLevel: number | null
+  targetLevel: number
+  mode: 'auto' | 'weak' | 'pick'
+  /** mode가 pick일 때 고른 유형 */
+  tags: string[]
+  /** 한 문제에 쓸 시간(분) */
+  minutes: number
+  startTime: string
+  /** 현재 실력을 정한 시각. 저장소가 정한다. */
+  levelSetAt: string
+}
+export interface ProblemQuery { tag: string; low: number; high: number; page: number }
+export interface FoundProblem { number: number; title: string; level: number; tags: string[] }
+export interface ProblemPool extends ProblemQuery {
+  problems: FoundProblem[]
+  /** 지금 조회하지 못해 전에 저장한 문제를 준다. */
+  stale: boolean
+  savedAt: string | null
+}
+export interface ProblemSearch {
+  pools: ProblemPool[]
+  /** 조회하지 못한 이유. 모두 조회했으면 null */
+  reason: 'key_required' | 'key_invalid' | 'busy' | 'unavailable' | null
+}
+/** 일정과 함께 저장할 문제 */
+export interface ProblemAssignment extends FoundProblem {
+  difficulty: string
+  category: string
+  kind: ProblemKind
+  subjectId: SubjectId
+  date: string
+  startTime: string
+  plannedMinutes: number
+  scope: string
 }
 export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress' | 'archivedAt'>
 export type NewMaterial = Omit<Material, 'id' | 'completedByTask'>

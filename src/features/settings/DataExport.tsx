@@ -12,7 +12,7 @@ import { notify } from '@/lib/notify'
 const csv = (text: string) => new Blob([text], { type: 'text/csv;charset=utf-8' })
 const exports: { name: string; title: string; detail: string; ext: string; build: (source: ExportSource) => Blob }[] = [
   {
-    name: '학습데이터', title: '전체 데이터', ext: 'json', detail: '과목과 목표, 일정, 자료 정보와 진도, 백준 문제, 타이머 기록, 보관 이력, 설정',
+    name: '학습데이터', title: '전체 데이터', ext: 'json', detail: '과목과 목표, 일정, 자료 정보와 진도, 백준 문제와 풀이 기록, 타이머 기록, 보관 이력, 설정',
     build: (source) => new Blob([JSON.stringify(buildExport(source, new Date().toISOString()), null, 2)], { type: 'application/json' }),
   },
   { name: '일정', title: '일정', ext: 'csv', detail: '학습 일정과 고정 일정. 엑셀에서 열 수 있어요', build: (source) => csv(scheduleCsv(source)) },
