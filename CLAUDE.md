@@ -17,7 +17,7 @@
 - 화면에서 데이터를 직접 가져오지 않고 `src/data/hooks.ts`를 거친다. 기능을 더하면 `repository.ts`, supabase, mock, http를 함께 고친다.
 - 날짜, 시각, 목록을 고르는 곳에는 `DatePicker`, `TimePicker`, `Select`를 쓴다. `<select>`와 `type="date"`, `type="time"`은 쓰지 않는다.
 - 새 라이브러리는 무료로 쓸 수 있는 오픈소스인지 라이선스를 확인하고 넣는다.
-- 예시 데이터에 새 값을 지어냈다면 HANDOFF.md의 "임의로 만든 값"에 적는다.
+- 예시 데이터에 새 값을 지어냈다면 ARCHITECTURE.md의 "예시 데이터"에 적는다.
 
 ## 명령
 
@@ -37,4 +37,4 @@ node tests/browser/layout.mjs   # 모든 화면의 넘침, 잘림, 겹침
 
 - 사용자가 요구를 바꾸거나 결정을 내리면 REQUIREMENTS.md의 "이후 결정"에 추가한다.
 - 디자인 규칙이나 공통 컴포넌트가 바뀌면 DESIGN.md를 고친다.
-- 기능, 데이터 구조, 한계가 바뀌면 HANDOFF.md를 고친다.
+- 기능과 운영의 핵심 변경은 HANDOFF.md에, 데이터 구조와 동작 규칙은 ARCHITECTURE.md에 적는다.

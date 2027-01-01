@@ -1,11 +1,27 @@
 # 배포 가이드
 
+## 운영 상태
+
+2027-01-01 확인 기록 기준으로 운영 주소는 https://plan-89s.pages.dev 이며, 마이그레이션 001~016이 적용됐습니다. 최신 파일은 `202701010016_archive.sql`입니다. 공개 스키마의 앱 테이블 15개에 RLS가 켜져 있었고 로그인하지 않은 요청에는 접근 권한이 없었습니다. 두 계정 사이의 교차 접근은 검증이 남아 있습니다. Storage의 `study-materials` 버킷은 비공개이며 파일당 한도는 50MB입니다.
+
+- `resource-metadata` v8, `study-push` v4, 매분 실행되는 `planner-study-push`의 운영 확인 기록이 있습니다. YouTube 키와 푸시 시크릿은 등록됐고 `NLK_API_KEY`는 발급 대기입니다.
+- Google 제공자만 켜져 있고 신규 가입은 막혀 있었습니다. Supabase Auth Site URL이 운영 주소인지 다시 확인하세요.
+- 사용자 보고 기준으로 PC와 휴대전화에서 실제 푸시를 수신했습니다. 같은 PC에서 Chrome을 완전히 종료했을 때는 수신하지 못했습니다. 이 결과는 해당 기기의 관찰입니다.
+
+## GitHub Actions와 Pages
+
+`develop` 대상 PR과 `develop` push에서 CI가 실행됩니다. Node.js 22 최신 패치와 lockfile 기반 npm 캐시를 사용하고 `npm ci`, 타입 검사, 단위·내장 PostgreSQL 테스트, 빌드를 순서대로 실행합니다. 실패하면 Actions 실행 화면에서 해당 단계의 로그를 확인합니다. CI는 예시 모드이며 운영 Supabase 주소나 키를 주입하지 않습니다. 브라우저 검증은 Chrome이 있는 환경에서 `npm run test:browser`로 실행합니다.
+
+Pages의 운영 브랜치는 `develop`입니다. GitHub 기본 브랜치가 `main`인 동안 PR을 만들 때 base를 `develop`으로 선택합니다. Pages 배포는 기존 GitHub 연결을 사용합니다. Supabase 마이그레이션과 Edge Function 배포는 별도 절차입니다.
+
+GitHub 기본 브랜치를 `develop`으로 바꾸기 전에 기존 PR의 base, 브랜치 규칙과 자동화의 기본 브랜치 참조를 확인합니다. Pages 대시보드에서 운영 브랜치가 `develop`으로 명시된 것도 확인합니다. CI가 PR에서 성공한 뒤 `develop` 보호 규칙을 구성한다면 `Typecheck, test and build`를 필수 검사 후보로 선택하고 PR 병합과 Pages 배포를 확인합니다. 기본 브랜치 변경과 보호 규칙 적용은 관리자 결정이 필요합니다.
+
 ## Supabase
 
 1. 무료 프로젝트를 만들고 PostgreSQL 마이그레이션을 이름 순서대로 모두 적용합니다. Supabase CLI를 사용한다면 이 폴더에서 `supabase init`으로 로컬 설정을 만들고 `supabase link --project-ref <ref>`, `supabase db push --remote`를 실행합니다. CLI 3.8 기준으로 `--remote`가 없으면 로컬 DB를 대상으로 합니다. 기존 데이터가 있는 프로젝트라면 먼저 별도 테스트 프로젝트에서 적용합니다. [마이그레이션 문서](https://supabase.com/docs/guides/deployment/database-migrations)
 2. 로그인은 Google 계정만 씁니다. Supabase Auth에 Google OAuth 설정을 등록하고, 이메일 제공자와 신규 가입은 아래 [Google 전용 로그인](#google-전용-로그인)에 따라 끕니다. [Google 인증 문서](https://supabase.com/docs/guides/auth/social-login/auth-google)
 3. Site URL을 배포 주소로 지정하고 개발·배포 오리진을 허용 리디렉션 목록에 등록합니다. 현재 앱은 오리진의 루트에서 콜백을 받습니다. PKCE 로그인은 요청한 브라우저에서 마무리합니다. [리디렉션 설정](https://supabase.com/docs/guides/auth/redirect-urls)
-4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 서비스 계정 JWT를 사용하며 YouTube API 키는 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
+4. `supabase functions deploy resource-metadata`로 공개 영상 제목 조회 함수를 배포합니다. 로그인한 사용자 JWT를 확인합니다. 공개 영상 제목 조회에는 YouTube API 키가 필요하지 않습니다. [Edge Function 인증](https://supabase.com/docs/guides/functions/auth)
 5. 재생목록·재생시간이 필요하면 Google Cloud에서 YouTube Data API v3 전용으로 제한된 키를 발급하고 Supabase Edge Function Secrets에 `YOUTUBE_DATA_API_KEY`를 추가합니다. 이 단계는 선택 사항입니다. Google Cloud에서 무료 할당량을 유지하고 한도 상향·유료 전환은 직접 승인합니다. [YouTube Data API 시작하기](https://developers.google.com/youtube/data/getting-started)
 
 ## Google 전용 로그인
@@ -49,7 +65,7 @@
 
 ## Cloudflare Pages
 
-Pages에 GitHub 저장소를 연결하고 Node.js 22, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
+Pages에 GitHub 저장소를 연결하고 Node.js 22.19 이상, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`와 `VITE_PUSH_VAPID_PUBLIC_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
 
 Supabase 대시보드에서 조직 플랜이 Free인지 확인한 뒤 프로젝트를 생성합니다. Supabase 가격표에는 무료 프로젝트당 데이터베이스 500 MB와 활성 프로젝트 두 개가 명시돼 있습니다. Cloudflare Pages Free는 월 500회 빌드를 지원합니다. 사용량 대시보드에서 Storage·egress·Edge Function 호출도 확인합니다. 한도 초과 시 데이터 정리 또는 호출량 감소로 대응합니다. [Supabase 가격표](https://supabase.com/pricing) · [Supabase 한도 초과 처리](https://supabase.com/docs/guides/platform/billing-faq) · [Cloudflare Pages 한도](https://developers.cloudflare.com/pages/platform/limits/)
 
