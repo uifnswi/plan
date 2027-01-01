@@ -1,8 +1,9 @@
 import { Button } from '@/components/Button'
+import { Select } from '@/components/Select'
 import { SubjectShape } from '@/components/SubjectShape'
-import { usePlanChange, usePlanHistory, useSubjects, useToday } from '@/data/hooks'
+import { usePlanChange, usePlanHistory, useSubjects } from '@/data/hooks'
 import type { AiChange, AiChatMessage, AiTaskChange, GoalField, Subject, TaskPlace } from '@/data/types'
-import { clockTime, dateParts, duration, fullDate, shortDate } from '@/lib/date'
+import { clockTime, dateParts, duration, fullDate, koreaToday, shortDate } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { aiReasons } from './aiReasons'
 
@@ -21,19 +22,20 @@ const signed = (minutes: number) => `${minutes > 0 ? '+' : '-'}${duration(Math.a
 /** 대화에서 나온 변경안. 승인하기 전에는 아무것도 바뀌지 않는다. */
 export function ChangeReview({ message, change }: { message: AiChatMessage; change: AiChange }) {
   const { subjects, archived } = useSubjects()
-  const today = useToday()
+  const today = koreaToday()
   const act = usePlanChange()
   const undo = usePlanHistory().find((h) => h.messageId === message.id && h.canUndo)
   const find = (id: string) => [...subjects, ...archived].find((s) => s.id === id)
   const pending = message.status === 'pending'
   const reason = act.isError ? 'unavailable' : act.data?.reason ?? null
   const old = pending && (change.today !== today || reason === 'changed')
-  const run = (what: 'apply' | 'dismiss' | 'recalculate' | 'undo', done: string, id = message.id) =>
-    act.mutate({ do: what, id }, { onSuccess: (r) => { if (!r.reason) notify(done) } })
+  const run = (what: 'apply' | 'dismiss' | 'recalculate' | 'undo', done: string, id = message.id, weight?: { index: number; percent: number }) =>
+    act.mutate({ do: what, id, ...(weight ? { weight } : {}) }, { onSuccess: (r) => { if (!r.reason) notify(done) } })
 
   const body = (
     <>
       <p className="mt-2 text-muted">{change.scope === 'lasting' ? '과목의 목표 설정도 바뀌어요. 다음 계획에도 계속 반영돼요.' : '이번 일정만 바꿔요. 과목의 목표와 시험일은 그대로예요.'}</p>
+      {pending && <Weights change={change} find={find} disabled={act.isPending} onPick={(weight) => run('recalculate', '고른 비율로 다시 계산했어요.', message.id, weight)} />}
       <Settings change={change} find={find} />
       {kinds.map(({ kind, title }) => {
         const rows = change.changes.filter((c) => c.kind === kind)
@@ -91,6 +93,37 @@ export function ChangeReview({ message, change }: { message: AiChatMessage; chan
         <Button size="lg" variant="outline" disabled={act.isPending} onClick={() => run('dismiss', '변경안을 취소했어요. 일정은 그대로예요.')}>취소</Button>
       </div>
     </section>
+  )
+}
+const percents = [10, 15, 20, 30, 40, 50, 70, 90, 100, 150, 200]
+/** 비중을 얼마나 바꿀지 고른다. 고르면 AI 없이 다시 계산할 뿐 일정은 그대로다. */
+function Weights({ change, find, disabled, onPick }: { change: AiChange; find: (id: string) => Subject | undefined; disabled: boolean; onPick: (weight: { index: number; percent: number }) => void }) {
+  const rows = change.ops.flatMap((op, index) => (op.op === 'weight' && op.percent && op.subjectId ? [{ index, name: `${find(op.subjectId)?.name ?? '과목'}${op.others ? '을 뺀 과목' : ''}`, percent: Math.abs(op.percent), more: op.percent > 0, assumed: op.assumed }] : []))
+  if (!rows.length) return null
+  return (
+    <fieldset disabled={disabled} className="mt-4 space-y-3 disabled:opacity-50">
+      {rows.map((w) => (
+        <div key={w.index} className="max-w-sm">
+          <p id={`weight-${w.index}`} className="mb-1.5 break-words"><span className="font-semibold">{w.name} 공부 시간을 얼마나 {w.more ? '늘릴까요' : '줄일까요'}?</span>{w.assumed && <span className="text-muted"> (기본값)</span>}</p>
+          <Select label={`${w.name} 비율`} value={String(w.percent)} onChange={(v) => { if (Number(v) !== w.percent) onPick({ index: w.index, percent: Number(v) }) }}
+            options={[...new Set([...percents, w.percent])].sort((a, b) => a - b).filter((n) => w.more || n <= 90).map((n) => ({ value: String(n), label: `${n}% ${w.more ? '늘리기' : '줄이기'}` }))} />
+        </div>
+      ))}
+    </fieldset>
+  )
+}
+/** 말로 되돌려 달라고 했을 때. 눌러야 되돌린다. */
+export function UndoOffer({ revisionId }: { revisionId: string }) {
+  const act = usePlanChange()
+  const undo = usePlanHistory().find((h) => h.id === revisionId)
+  const reason = act.isError ? 'unavailable' : act.data?.reason ?? null
+  if (!undo) return null
+  if (!undo.canUndo) return <p className="mt-2 text-muted">되돌렸어요.</p>
+  return (
+    <>
+      <Button variant="outline" className="mt-3" disabled={act.isPending} onClick={() => act.mutate({ do: 'undo', id: revisionId }, { onSuccess: (r) => { if (!r.reason) notify('바꾸기 전으로 되돌렸어요.') } })}>{act.isPending ? '되돌리는 중' : '이 변경 되돌리기'}</Button>
+      {reason && <p role="alert" className="mt-3 text-danger">{reason === 'changed' ? undoFailure : aiReasons[reason]}</p>}
+    </>
   )
 }
 export const undoFailure = '승인한 뒤에 공부했거나 다시 고친 일정이 있어 되돌리지 않았어요. 일정은 지금 그대로예요.'

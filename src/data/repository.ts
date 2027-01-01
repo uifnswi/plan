@@ -144,12 +144,12 @@ export interface PlannerRepository {
   /** 대화만 지운다. 승인한 일정과 바꾼 기록은 남는다. */
   deleteChat(chatId: string): Promise<void>
   /** chatId가 없으면 새 대화를 시작한다. 답이나 변경안을 저장할 뿐 일정은 바뀌지 않는다. */
-  sendChat(projectId: string, input: { text: string; chatId: string | null; today: string }): Promise<{ reason: AiPlanReason | null; chatId?: string; used?: number }>
+  sendChat(projectId: string, input: { text: string; chatId: string | null }): Promise<{ reason: AiPlanReason | null; chatId?: string; used?: number }>
   /** 미리 본 뒤에 무엇이든 바뀌었으면 하나도 바꾸지 않고 changed를 돌려준다. */
   applyPlanChange(messageId: string, today: string): Promise<{ reason: AiPlanReason | null }>
   dismissPlanChange(messageId: string): Promise<void>
   /** 같은 요청을 지금 일정으로 다시 계산한다. AI를 부르지 않는다. */
-  recalculatePlanChange(messageId: string, today: string): Promise<{ reason: AiPlanReason | null }>
+  recalculatePlanChange(messageId: string, weight?: { index: number; percent: number }): Promise<{ reason: AiPlanReason | null }>
   /** 승인한 뒤에 공부했거나 다시 고친 일정이 있으면 되돌리지 않고 changed를 돌려준다. */
   undoPlanChange(historyId: string): Promise<{ reason: AiPlanReason | null }>
 }

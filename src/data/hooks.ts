@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { queryOptions, useIsMutating, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
-import { addDays } from '@/lib/date'
+import { addDays, koreaToday } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
 import { queueCompletion } from './offline'
@@ -557,11 +557,10 @@ export const useChatMessages = (chatId: string | null) =>
   useQuery({ ...read(['ai-chat', chatId], () => repository.listChatMessages(chatId!)), enabled: chatId !== null })
 export function useSendChat() {
   const project = useActiveProject()
-  const today = useToday()
   const client = useQueryClient()
   return useMutation({
     networkMode: 'always',
-    mutationFn: (v: { text: string; chatId: string | null }) => repository.sendChat(project.id, { ...v, today }),
+    mutationFn: (v: { text: string; chatId: string | null }) => repository.sendChat(project.id, v),
     onSuccess: async ({ used, reason }) => {
       if (used !== undefined) client.setQueryData<AiPlanStatus>(aiPlanStatus.queryKey, { reason: null, used })
       // 새 변경안이 다른 대화의 승인 전 변경안을 닫을 수 있어 모두 다시 읽는다.
@@ -573,13 +572,12 @@ export const useDeleteChat = () => useSave((chatId: string) => repository.delete
 const planChangeStale = ['tasks', 'report', 'subjects', 'settings', 'project', 'projects', 'baekjoon', 'plan-history', 'ai-chat']
 /** 변경안의 승인, 취소, 다시 계산, 되돌리기. 실패해도 일정은 그대로다. */
 export function usePlanChange() {
-  const today = useToday()
   const client = useQueryClient()
   return useMutation({
     networkMode: 'always',
-    mutationFn: async (v: { do: 'apply' | 'dismiss' | 'recalculate' | 'undo'; id: string }): Promise<{ reason: AiPlanReason | null }> => {
-      if (v.do === 'apply') return repository.applyPlanChange(v.id, today)
-      if (v.do === 'recalculate') return repository.recalculatePlanChange(v.id, today)
+    mutationFn: async (v: { do: 'apply' | 'dismiss' | 'recalculate' | 'undo'; id: string; weight?: { index: number; percent: number } }): Promise<{ reason: AiPlanReason | null }> => {
+      if (v.do === 'apply') return repository.applyPlanChange(v.id, koreaToday())
+      if (v.do === 'recalculate') return repository.recalculatePlanChange(v.id, v.weight)
       if (v.do === 'undo') return repository.undoPlanChange(v.id)
       await repository.dismissPlanChange(v.id)
       return { reason: null }

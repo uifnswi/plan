@@ -126,7 +126,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | PdfSearchBar | PDF 도구 모음 아래의 검색 줄. 찾는 말, 결과 순서와 개수, 이전·다음, 닫기(`src/features/library`) |
 | AiPlanMaker | AI 계획의 조건, 보내는 정보, 오늘 쓴 무료 사용량과 미리보기. 설명은 서버가 계산한 결과로 쓰고, AI가 쓴 공부 방법은 AI가 썼다고 밝힌다. 넣지 못한 분량과 부족한 시간은 butter로 알린다. 시험마다 시험 전에 끝나는지와 직전 복습 시간을 보여 준다. 주마다 접고 첫 주만 펼친다(`src/features/manager`) |
 | ChatPanel | AI 매니저와의 대화. 내 말은 오른쪽 wash 바탕, 답은 바탕 없는 글이다. 저장한 대화와 기억하는 내용은 접어 둔다. 실패하면 적던 말이 입력창에 남는다(`src/features/manager`) |
-| ChangeReview | 대화에서 나온 변경안. 이번만인지 목표까지 바뀌는지, 옮기기·시간 변경·추가·빼기의 전후와 이유, 과목별 시간 차이를 보여 준다. 바꾸기 전은 취소선, 바뀐 뒤는 굵게 쓴다. 승인한 뒤에는 접고 되돌리기를 남긴다(`src/features/manager`) |
+| ChangeReview | 대화에서 나온 변경안. 이번만인지 목표까지 바뀌는지, 옮기기·시간 변경·추가·빼기의 전후와 이유, 과목별 시간 차이를 보여 준다. 바꾸기 전은 취소선, 바뀐 뒤는 굵게 쓴다. 비중을 바꾸는 요청에는 비율을 고르는 Select를 두고, 말하지 않은 비율이면 "(기본값)"을 붙인다. 승인한 뒤에는 접고 되돌리기를 남긴다(`src/features/manager`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |

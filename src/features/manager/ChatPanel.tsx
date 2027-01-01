@@ -8,7 +8,7 @@ import { useAiPlanStatus, useChatMessages, useChats, useDeleteChat, useSendChat,
 import type { AiChatMessage, AiForecast, Project, Subject } from '@/data/types'
 import { dateParts, duration, shortDate } from '@/lib/date'
 import { aiReasons, unusableReasons } from './aiReasons'
-import { ChangeReview } from './ChangeReview'
+import { ChangeReview, UndoOffer } from './ChangeReview'
 
 const MAX = 500
 
@@ -135,6 +135,7 @@ function Message({ message: m, onFullPlan }: { message: AiChatMessage; onFullPla
     <div>
       <p className="break-words whitespace-pre-line"><span className="sr-only">AI 매니저: </span>{m.text}</p>
       {m.detail?.kind === 'change' && <ChangeReview message={m} change={m.detail} />}
+      {m.detail?.kind === 'undo' && <UndoOffer revisionId={m.detail.revisionId} />}
       {m.detail?.kind === 'forecast' && <Forecasts rows={m.detail.rows} />}
       {m.detail?.kind === 'full_plan' && <Button variant="outline" className="mt-3" onClick={onFullPlan}>전체 계획 만들기</Button>}
       {m.detail?.kind === 'advice' && <p className="mt-1 text-caption text-muted">AI가 쓴 답이에요. 틀릴 수 있어요.</p>}

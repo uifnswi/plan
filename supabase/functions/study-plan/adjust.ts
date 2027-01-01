@@ -5,6 +5,7 @@
  * 완료했거나 잠겼거나 공부 기록이 있는 일정은 자리만 차지하고 바뀌지 않는다.
  */
 import { weeklyGoal } from '../_shared/planEntries.ts'
+import { daysOf, josa } from './words.ts'
 import { addDays, byItem, clip, escaped, fallbackPace, hours, isRest, open, pace, SHORTEST, stockOf, toMinutes, toTime, up5, weekday, weekOf, type PlanData, type PlanMaterial, type PlanSubject, type PlanTask, type Stock } from './plan.ts'
 
 export interface ChatTask extends PlanTask { id: string; title: string; locked: boolean; /** 타이머 기록이 한 번이라도 있다. */ recorded: boolean }
@@ -13,12 +14,17 @@ export interface ChatData extends Omit<PlanData, 'tasks'> { tasks: ChatTask[] }
 export type GoalField = 'goal' | 'currentLevel' | 'note' | 'priority' | 'minimumFrequency' | 'examDate'
 /** 날짜와 ID를 모두 확인한 요청. 저장해 두고 나중에 AI 없이 다시 계산할 수 있다. */
 export type Op =
-  | { op: 'limit'; from: string; to: string; minutes: number }
-  | { op: 'rest'; from: string; to: string }
-  | { op: 'open'; from: string; to: string }
-  | { op: 'overdue'; from: string; to: string }
-  | { op: 'move'; tasks: string[]; date?: string; time?: string; minutes?: number }
-  | { op: 'weight'; subjectId: string; materialId?: string; topic?: string; percent: number; from: string; to: string }
+  | { op: 'limit'; from: string; to: string; weekdays?: number[]; minutes: number }
+  | { op: 'rest'; from: string; to: string; weekdays?: number[] }
+  | { op: 'open'; from: string; to: string; weekdays?: number[] }
+  /** gentle: 하루를 꽉 채우지 않고 여러 날에 나눈다. */
+  | { op: 'overdue'; from: string; to: string; gentle?: boolean }
+  /** until이 있으면 date부터 그날까지 가운데 빈 곳에 옮긴다. */
+  | { op: 'move'; tasks: string[]; date?: string; until?: string; time?: string; minutes?: number }
+  /** assumed: 비율을 말하지 않아 기본값을 썼다. others: 이 과목을 뺀 나머지 과목. review: 새 진도 말고 복습만 */
+  | { op: 'weight'; subjectId: string; materialId?: string; topic?: string; percent: number; assumed?: boolean; others?: boolean; review?: boolean; from: string; to: string; weekdays?: number[] }
+  /** 그 기간에는 이 과목만 공부한다. */
+  | { op: 'focus'; subjectId: string; from: string; to: string; weekdays?: number[] }
   | { op: 'goal'; subjectId: string; field: GoalField; value: string | number | null }
 
 export interface Slot { date: string; startTime: string; plannedMinutes: number; scope: string }
@@ -58,6 +64,10 @@ const HORIZON = 5 // 분 단위
 const fiveDown = (n: number) => Math.floor(n / HORIZON) * HORIZON
 const dayName = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`
 const span = (from: string, to: string) => (from === to ? dayName(from) : `${dayName(from)}~${from.slice(0, 7) === to.slice(0, 7) ? `${Number(to.slice(8))}일` : dayName(to)}`)
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+const period = (op: { from: string; to: string; weekdays?: number[] }) => span(op.from, op.to) + (op.weekdays ? `의 ${[...op.weekdays].sort((a, b) => (a || 7) - (b || 7)).map((d) => WEEKDAYS[d]).join('·')}요일` : '')
+/** 하루를 다 채우지 않고 나눌 때 쓰는 하루 한도의 몫 */
+const GENTLE = 0.8
 const until = (from: string, to: string) => { const days: string[] = []; for (let d = from; d <= to && days.length < 800; d = addDays(d, 1)) days.push(d); return days }
 
 /** 범위를 적은 글에서 쪽이나 강의 번호. 하나로 읽히지 않으면 null */
@@ -78,6 +88,8 @@ interface Item {
   order: string
   /** 잠시 들어 올렸거나 뺀 일정 */
   off: boolean
+  /** 사용자가 자리를 정해 다른 일정 때문에 옮기지 않는다. */
+  pinned?: boolean
   why: string
 }
 const at = (i: { date: string; startTime: string }) => `${i.date} ${i.startTime}`
@@ -91,6 +103,10 @@ class Board {
   private opens: number
   private events = new Map<string, [number, number][]>()
   private made = 0
+  /** 하루 한도에서 쓸 수 있는 몫 */
+  ease = 1
+  /** 이 날들에는 이 과목만 넣는다. */
+  only: { days: Set<string>; subjectId: string } | null = null
   constructor(data: ChatData, today: string) {
     this.data = data
     this.today = today
@@ -118,12 +134,14 @@ class Board {
     return [this.data.project.endDate, ...(exam ? [addDays(exam, -1)] : [])].sort()[0]!
   }
   /** 바꿀 수 있는 앞으로의 일정 */
-  movable(from: string, to: string) { return this.items.filter((i) => !i.off && !i.guarded && i.date >= from && i.date <= to) }
+  movable(from: string, to: string) { return this.items.filter((i) => !i.off && !i.guarded && !i.pinned && i.date >= from && i.date <= to) }
   studyDays(from: string, to: string) { return until(from, to).filter((d) => this.limit(d) > 0) }
 
   /** 그날 minutes를 넣을 수 있는 시각 가운데 prefer에 가장 가까운 것 */
-  private fit(date: string, minutes: number, prefer: number, min = 0, max = 1440): string | null {
-    if (this.total(date) + minutes > this.limit(date)) return null
+  private fit(item: Item, date: string, prefer: number, min = 0, max = 1440): string | null {
+    const minutes = item.plannedMinutes
+    if (this.total(date) + minutes > Math.floor(this.limit(date) * this.ease)) return null
+    if (this.only?.days.has(date) && this.only.subjectId !== item.subjectId) return null
     const busy = [...this.on(date).map((i): [number, number] => [toMinutes(i.startTime), toMinutes(i.startTime) + i.plannedMinutes]), ...this.events.get(date) ?? []].sort((a, b) => a[0] - b[0])
     let best: number | null = null
     let from = Math.max(Math.min(this.opens, prefer), min)
@@ -156,7 +174,7 @@ class Board {
     if (start > end) return false
     const days = until(start, end)
     for (const date of [...days.filter((d) => d >= prefer), ...days.filter((d) => d < prefer).reverse()]) {
-      const time = this.fit(date, item.plannedMinutes, toMinutes(item.startTime), date === low.slice(0, 10) ? toMinutes(low.slice(11)) : 0, date === high.slice(0, 10) ? toMinutes(high.slice(11)) : 1440)
+      const time = this.fit(item, date, toMinutes(item.startTime), date === low.slice(0, 10) ? toMinutes(low.slice(11)) : 0, date === high.slice(0, 10) ? toMinutes(high.slice(11)) : 1440)
       if (time) { Object.assign(item, { date, startTime: time, off: false }); return true }
     }
     return false
@@ -169,7 +187,7 @@ class Board {
   settle(item: Item, from: string, to: string, prefer: string): Item | null {
     if (this.place(item, from, to, prefer)) return null
     const next = this.around(item).after.sort((a, b) => a.order.localeCompare(b.order))[0]
-    if (!next || next.guarded || next.date < from) return item
+    if (!next || next.guarded || next.pinned || next.date < from) return item
     next.off = true
     if (!this.place(item, from, [to, next.date].sort()[1]!, next.date)) { next.off = false; return item }
     item.why ||= '순서를 지키려고 뒤로 옮겨요'
@@ -269,6 +287,13 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
       if (left) { left.off = true; left.why = '마감 전에 들어갈 빈 시간이 없어요' }
     }
   }
+  /** 날짜로 정한 쉬는 날을 푼다. */
+  const openDay = (date: string) => {
+    if (!data.settings.restDates.includes(date)) return false
+    data.settings.restDates = data.settings.restDates.filter((d) => d !== date)
+    if (!rest.add.delete(date)) rest.remove.add(date)
+    return true
+  }
   const setLimit = (date: string, after: number | null) => {
     const before = limits.get(date)?.before ?? source.project.dayLimits?.[date] ?? null
     limits.set(date, { before, after })
@@ -282,10 +307,12 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
 
   for (const op of ops) {
     if (op.op === 'limit') {
-      labels.push(`${span(op.from, op.to)} ${hours(op.minutes)}까지만 공부`)
+      labels.push(`${period(op)} ${hours(op.minutes)}까지만 공부`)
       const lifted: Item[] = []
-      for (const date of until(op.from, op.to)) {
-        if (isRest(data as unknown as PlanData, date)) { notes.push(`${dayName(date)}은 이미 쉬는 날이에요.`); continue }
+      for (const date of daysOf(op)) {
+        if (data.settings.restWeekdays.includes(weekday(date))) { notes.push(`${dayName(date)}은 매주 쉬는 요일이라 그대로 쉬어요.`); continue }
+        // 쉬기로 했던 날에 공부하겠다고 했으므로 나중에 한 말을 따른다.
+        if (openDay(date)) notes.push(`${dayName(date)}은 쉬기로 한 날이었는데 공부하는 날로 바꿔요. 전에 다른 날로 옮긴 일정은 그대로예요.`)
         setLimit(date, op.minutes)
         const mine = board.on(date)
         let budget = op.minutes - mine.filter((i) => i.guarded).reduce((sum, i) => sum + i.plannedMinutes, 0)
@@ -299,27 +326,24 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
       guardedNote(op.from, op.to)
       rehome(lifted, '그날 공부할 수 있는 시간을 넘어요')
     } else if (op.op === 'rest') {
-      labels.push(`${span(op.from, op.to)} 쉬기`)
+      labels.push(`${period(op)} 쉬기`)
       const lifted: Item[] = []
-      for (const date of until(op.from, op.to)) {
+      for (const date of daysOf(op)) {
         if (!isRest(data as unknown as PlanData, date)) { data.settings.restDates.push(date); rest.add.add(date); rest.remove.delete(date) }
         for (const i of board.movable(date, date)) { i.off = true; lifted.push(i) }
       }
-      if (!rest.add.size && !lifted.length) notes.push(`${span(op.from, op.to)}은 이미 쉬는 날이고 옮길 일정도 없어요.`)
+      if (!rest.add.size && !lifted.length) notes.push(`${period(op)}은 이미 쉬는 날이고 옮길 일정도 없어요.`)
       guardedNote(op.from, op.to)
       rehome(lifted, '쉬는 날이라 옮겨요')
     } else if (op.op === 'open') {
-      labels.push(`${span(op.from, op.to)}의 쉬는 날과 한도 풀기`)
-      for (const date of until(op.from, op.to)) {
-        if (data.settings.restDates.includes(date)) {
-          data.settings.restDates = data.settings.restDates.filter((d) => d !== date)
-          if (!rest.add.delete(date)) rest.remove.add(date)
-        } else if (data.settings.restWeekdays.includes(weekday(date))) notes.push(`${dayName(date)}은 매주 쉬는 요일이라 그대로예요. 설정에서 바꿀 수 있어요.`)
+      labels.push(`${period(op)}의 쉬는 날과 한도 풀기`)
+      for (const date of daysOf(op)) {
+        if (!openDay(date) && data.settings.restWeekdays.includes(weekday(date))) notes.push(`${dayName(date)}은 매주 쉬는 요일이라 그대로예요. 설정에서 바꿀 수 있어요.`)
         if (data.project.dayLimits![date] !== undefined) setLimit(date, null)
       }
       notes.push('이미 옮긴 일정은 되돌리지 않아요. 되돌리려면 바꾼 기록에서 되돌리기를 눌러 주세요.')
     } else if (op.op === 'overdue') {
-      labels.push(`밀린 일정을 ${dayName(op.to)}까지 다시 배치`)
+      labels.push(`밀린 일정을 ${dayName(op.to)}까지 ${op.gentle ? '나눠서 ' : ''}다시 배치`)
       const late = board.items.filter((i) => !i.off && i.date < today && !i.base?.done).sort(urgency)
       const kept = late.filter((i) => i.guarded)
       const covered = late.filter((i) => !i.guarded && alreadyCovered(board, i))
@@ -328,12 +352,18 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
       // 먼저 모두 들어 올려야 뒤에 밀린 일정이 앞 일정의 자리를 막지 않는다.
       const moving = late.filter((i) => !i.guarded && !covered.includes(i))
       for (const i of moving) i.off = true
-      for (const i of moving) {
+      const from = [board.first, op.from].sort()[1]!
+      const days = board.studyDays(from, op.to)
+      if (op.gentle) board.ease = GENTLE
+      for (const [n, i] of moving.entries()) {
         const to = [op.to, board.deadline(i.subjectId)].sort()[0]!
-        const from = [board.first, op.from].sort()[1]!
-        const done = from <= to && board.attempt(() => { i.why = '밀린 일정을 다시 배치해요'; return board.settle(i, from, to, from) === null })
+        // 나눠 달라고 하면 기간 안에 고르게 벌려 놓는다.
+        const prefer = op.gentle ? days[Math.floor((n * days.length) / moving.length)] ?? from : from
+        const done = from <= to && board.attempt(() => { i.why = '밀린 일정을 다시 배치해요'; return board.settle(i, from, to, prefer) === null })
         if (!done) { stuck++; minutes += i.plannedMinutes; i.why = 'stuck' }
       }
+      board.ease = 1
+      if (op.gentle && moving.length) notes.push(`무리하지 않게 밀린 일정은 하루 한도의 ${GENTLE * 100}%까지만 채워 나눴어요.`)
       for (const i of moving) if (i.why === 'stuck') Object.assign(i, { off: false, why: '' })
       if (!late.length) notes.push('밀린 일정이 없어요.')
       if (stuck) notes.push(`밀린 일정 ${stuck}개(${hours(minutes)})는 ${dayName(op.to)}까지 빈 시간이 없어 그대로 뒀어요. 기간을 늘리거나 하루 공부 시간을 늘려야 넣을 수 있어요.`)
@@ -356,15 +386,18 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
           // 사용자가 정한 날짜라 목차 순서보다 먼저 지킨다.
           const order = i.materialId
           i.materialId = null
-          const placed = date >= today && date <= data.project.endDate && board.place(i, date, date, date)
+          const placed = date >= today && date <= data.project.endDate && board.place(i, date, op.until ?? date, date)
           i.materialId = order
+          i.pinned = placed
           return placed
         })
-        if (!ok) notes.push(`${nameOf(old.subjectId)} 일정은 ${dayName(date)}에 넣을 수 없어 그대로 뒀어요. 쉬는 날이거나 그날의 빈 시간과 하루 한도를 넘어요.`)
-        else if (op.time && i.startTime !== op.time) notes.push(`${dayName(date)} ${op.time}에는 다른 일정이 있어 가장 가까운 ${i.startTime}에 넣었어요.`)
+        if (!ok) notes.push(`${nameOf(old.subjectId)} 일정은 ${span(date, op.until ?? date)}에 넣을 수 없어 그대로 뒀어요. 쉬는 날이거나 그날의 빈 시간과 하루 한도를 넘어요.`)
+        else if (op.time && i.startTime !== op.time) notes.push(`${dayName(i.date)} ${op.time}에는 다른 일정이 있어 가장 가까운 ${i.startTime}에 넣었어요.`)
       }
     } else if (op.op === 'weight') {
       weigh(board, op, labels, notes)
+    } else if (op.op === 'focus') {
+      focus(board, op, labels, notes)
     } else {
       const s = board.subject(op.subjectId)
       const names: Record<GoalField, string> = { goal: '목표', currentLevel: '현재 실력', note: '추가 요구사항', priority: '우선순위', minimumFrequency: '최소 학습 빈도', examDate: '시험일' }
@@ -388,6 +421,14 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
         }
         for (const i of lifted) i.date = deadline
         rehome(lifted, '새 시험일보다 늦은 일정이라 앞으로 옮겨요')
+        if (op.value && deadline >= today) {
+          const last = { from: [addDays(deadline, -9), today].sort()[1]!, to: deadline }
+          const reviews = board.items.filter((i) => !i.off && !i.base?.done && i.subjectId === s.id && !i.materialId && i.date >= last.from && i.date <= last.to)
+          const when = String(op.value) > data.project.endDate ? '프로젝트 마지막' : '새 시험일 직전'
+          notes.push(reviews.length
+            ? `${when} 10일(${span(last.from, last.to)})에 복습과 실전 연습 ${reviews.length}개(${hours(reviews.reduce((sum, i) => sum + i.plannedMinutes, 0))})가 있어요.`
+            : `${when} 10일(${span(last.from, last.to)})에 잡힌 복습이 없어요. "${s.name} 시험 직전 복습을 늘려 줘"라고 하면 넣을 자리를 찾아요.`)
+        }
         if (op.value && String(op.value) > data.project.endDate) notes.push(`시험일(${dayName(String(op.value))})이 프로젝트의 마지막 날(${dayName(data.project.endDate)})보다 늦어요. 프로젝트가 끝난 뒤에도 시험일까지 이어서 공부하면 돼요.`)
       } else if (op.field === 'minimumFrequency') fillFrequency(board, s, notes)
       else if (op.field !== 'note') notes.push('이 설정은 다음에 일정을 만들거나 다시 배치할 때부터 반영돼요.')
@@ -433,8 +474,9 @@ export const isEmpty = (a: Adjustment) => !a.changes.length && !a.subjects.lengt
 /** 이 변경 때문에 최소 학습 빈도를 새로 못 채우게 된 주의 수. 전부터 모자랐던 주는 세지 않는다. */
 function lowWeeks(board: Board, subjectId: string, goal: number, source: ChatData, today: string) {
   const weeks = (list: { date: string }[]) => list.reduce((map, i) => map.set(weekOf(i.date), (map.get(weekOf(i.date)) ?? new Set<string>()).add(i.date)), new Map<string, Set<string>>())
-  const before = weeks(source.tasks.filter((t) => t.subjectId === subjectId))
-  const after = weeks(board.items.filter((i) => !i.off && i.subjectId === subjectId))
+  // 하지 않고 지나간 일정은 그 주에 공부한 날로 세지 않는다.
+  const before = weeks(source.tasks.filter((t) => t.subjectId === subjectId && (t.done || t.date >= today)))
+  const after = weeks(board.items.filter((i) => !i.off && i.subjectId === subjectId && (i.base?.done || i.date >= today)))
   let low = 0
   for (const [week, days] of before) {
     if (addDays(week, 6) < today) continue
@@ -467,23 +509,61 @@ function fillFrequency(board: Board, s: PlanSubject, notes: string[]) {
 }
 const review = (s: PlanSubject) => ({ subjectId: s.id, materialId: null, sectionId: null, title: clip(`${s.name} 복습`, 300), scope: '앞에서 공부한 범위' })
 
+/** 그 기간의 다른 과목을 밖으로 옮기고, 비운 시간만큼 이 과목을 넣는다. 옮길 곳이 없는 일정은 빼지 않고 그대로 둔다. */
+function focus(board: Board, op: Extract<Op, { op: 'focus' }>, labels: string[], notes: string[]) {
+  const s = board.subject(op.subjectId)
+  labels.push(`${period(op)} ${s.name}만 공부`)
+  const days = daysOf(op).filter((d) => d >= board.first && d <= board.deadline(s.id) && board.limit(d) > 0)
+  if (!days.length) { notes.push(`${period(op)}에는 ${josa(s.name, '을')} 공부할 수 있는 날이 없어요.`); return }
+  board.only = { days: new Set(days), subjectId: s.id }
+  let freed = 0
+  for (const i of board.movable(days[0]!, days.at(-1)!).filter((x) => x.subjectId !== s.id && days.includes(x.date)).sort((a, b) => b.order.localeCompare(a.order))) {
+    // 뒤의 일정부터 옮겨야 앞 일정이 들어갈 자리가 순서대로 난다. 옮기면서 이미 밖으로 밀려난 것은 다시 옮기지 않는다.
+    if (!days.includes(i.date)) { freed += i.base?.plannedMinutes ?? 0; continue }
+    if (board.attempt(() => { i.off = true; i.why = `${s.name}만 공부하는 기간이라 옮겨요`; return board.settle(i, board.first, board.deadline(i.subjectId), addDays(i.date, 1)) === null })) freed += i.plannedMinutes
+  }
+  const left = board.items.filter((i) => !i.off && !i.base?.done && i.subjectId !== s.id && days.includes(i.date)).length
+  if (left) notes.push(`다른 과목 일정 ${left}개는 바꿀 수 없거나 마감 전에 옮길 빈 시간이 없어 그대로 뒀어요.`)
+  if (freed >= SHORTEST) {
+    const added = grow(board, s, { days, goal: freed, size: 60, rounds: 4, name: s.name, why: `${s.name}만 공부하는 기간이라 넣어요`, notes })
+    notes.push(`다른 과목 ${hours(freed)}을 다른 날로 옮기고 ${josa(s.name, '을')} ${added ? `${hours(added)} 넣었어요` : '더 넣지는 못했어요'}.`)
+  } else notes.push('옮길 수 있는 다른 과목 일정이 없어요.')
+  board.only = null
+}
+
 /** 한 과목이나 자료의 시간을 늘리거나 줄인다. */
 function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[], notes: string[]) {
+  const word = op.percent > 0 ? '늘리기' : '줄이기'
+  if (op.assumed) notes.push(`얼마나 ${op.percent > 0 ? '늘릴지' : '줄일지'} 말하지 않아 기본값 ${Math.abs(op.percent)}%로 계산했어요. 이 미리보기에서 비율을 바꿀 수 있어요.`)
+  if (op.others) {
+    labels.push(`${josa(board.subject(op.subjectId).name, '을')} 뺀 과목 비중 ${Math.abs(op.percent)}% ${word}`)
+    for (const s of open(board.data as unknown as PlanData).filter((x) => x.id !== op.subjectId).sort((a, b) => a.priority - b.priority)) weighOne(board, { ...op, subjectId: s.id, others: false }, [], notes, op.subjectId)
+  } else weighOne(board, op, labels, notes)
+}
+/** yields: 우선순위와 상관없이 시간을 내줄 과목 */
+function weighOne(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[], notes: string[], yields?: string) {
   const s = board.subject(op.subjectId)
   const only = board.material(op.materialId ?? null)
   const from = [op.from, board.first].sort()[1]!
   const to = [op.to, board.deadline(s.id)].sort()[0]!
   const name = only ? clip(only.title, 60) : s.name
-  labels.push(`${name} 비중 ${Math.abs(op.percent)}% ${op.percent > 0 ? '늘리기' : '줄이기'}`)
-  if (from > to) { notes.push(`${s.name}은 시험일이 지났거나 공부할 날이 남아 있지 않아요.`); return }
+  labels.push(`${op.from > board.first || op.to < board.data.project.endDate || op.weekdays ? `${period(op)} ` : ''}${name} ${op.review ? '복습' : '비중'} ${Math.abs(op.percent)}% ${op.percent > 0 ? '늘리기' : '줄이기'}`)
+  const inside = (d: string) => !op.weekdays || op.weekdays.includes(weekday(d))
+  if (from > to) { notes.push(`${josa(s.name, '은')} 시험일이 지났거나 공부할 날이 남아 있지 않아요.`); return }
   const own = (i: Item) => i.subjectId === s.id && (!only || i.materialId === only.id)
-  const now = board.items.filter((i) => !i.off && own(i) && !i.base?.done && i.date >= from && i.date <= to).reduce((sum, i) => sum + i.plannedMinutes, 0)
+  const now = board.items.filter((i) => !i.off && own(i) && !i.base?.done && i.date >= from && i.date <= to && inside(i.date)).reduce((sum, i) => sum + i.plannedMinutes, 0)
 
+  /** 말한 비율과 실제로 달라진 비율이 다르면 밝힌다. */
+  const real = (change: number) => {
+    const percent = now ? Math.round((Math.abs(change) / now) * 100) : null
+    if (percent === null) notes.push(`${josa(name, '은')} 그 기간에 잡힌 시간이 없어 공부하는 날마다 30분을 기준으로 ${hours(change)} 넣었어요.`)
+    else if (Math.abs(percent - Math.abs(op.percent)) >= 10) notes.push(`${josa(name, '은')} ${hours(now)}에서 ${hours(now + change)}으로, 실제로는 ${percent}% ${change > 0 ? '늘어요' : '줄어요'}.`)
+  }
   if (op.percent < 0) {
     const goal = Math.round((now * -op.percent) / 100)
     let cut = 0
     // 복습부터, 그다음 자료의 뒤쪽부터 줄인다.
-    for (const i of board.movable(from, to).filter(own).sort((a, b) => Number(Boolean(a.materialId)) - Number(Boolean(b.materialId)) || b.order.localeCompare(a.order))) {
+    for (const i of board.movable(from, to).filter((i) => own(i) && inside(i.date)).sort((a, b) => Number(Boolean(a.materialId)) - Number(Boolean(b.materialId)) || b.order.localeCompare(a.order))) {
       if (goal - cut < 10) break
       const part = i.plannedMinutes > goal - cut ? split(board, i, i.plannedMinutes - (goal - cut)) : null
       if (part) { i.why = '비중을 줄여요'; cut += part.plannedMinutes; continue }
@@ -491,22 +571,35 @@ function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[]
       i.off = true; i.why = '비중을 줄여요'; cut += i.plannedMinutes
     }
     if (!cut) notes.push(`${name}에는 줄일 수 있는 일정이 없어요.`)
+    else real(-cut)
     return
   }
 
-  const days = board.studyDays(from, to)
-  // 지금 일정이 거의 없으면 비율로는 늘어나지 않으므로 공부하는 날마다 30분을 기준으로 잡는다.
-  const goal = Math.min(days.length * 60, Math.max(60, Math.round((Math.max(now, days.length * 30) * op.percent) / 100)))
+  const days = board.studyDays(from, to).filter(inside)
+  if (!days.length) { notes.push(`${period({ ...op, from, to })}에는 ${josa(name, '을')} 공부할 수 있는 날이 없어요.`); return }
+  // 잡힌 일정이 없으면 비율을 잴 수 없으므로 공부하는 날마다 30분을 기준으로 잡는다.
+  const goal = Math.min(days.length * 60, Math.max(30, Math.round(((now || days.length * 30) * op.percent) / 100)))
+  const size = Math.min(60, Math.max(30, up5(goal / Math.max(1, days.length))))
+  const added = grow(board, s, { days, goal, size, rounds: 2, only, topic: op.topic, review: op.review, name, why: `${name}의 비중을 늘려요`, notes, yields })
+  if (added < goal - 10) notes.push(added
+    ? `${josa(name, '을')} ${hours(goal)} 늘리려 했지만 빈 시간이 모자라 ${hours(added)}만 늘렸어요.`
+    : `${josa(name, '을')} 늘릴 빈 시간이 없어요. 하루 공부 시간을 늘리거나 다른 과목을 줄여야 해요.`)
+  if (added) real(added)
+}
+
+interface Growth { days: string[]; goal: number; size: number; rounds: number; only?: PlanMaterial; topic?: string; review?: boolean; name: string; why: string; notes: string[]; yields?: string }
+/** days에 goal분만큼 남은 분량과 복습을 더하고, 실제로 더한 시간을 돌려준다. */
+function grow(board: Board, s: PlanSubject, { days, goal, size, rounds, only, topic, review: reviewOnly, name, why, notes, yields }: Growth) {
+  const own = (i: Item) => i.subjectId === s.id && (!only || i.materialId === only.id)
   const asPlan = { ...board.data, tasks: board.data.tasks.filter((t) => t.date >= board.today || t.done) } as unknown as PlanData
-  const materials = (only ? [only] : board.data.materials.filter((m) => m.subjectId === s.id && m.kind !== 'coding'))
-  const picked = op.topic ? materials.flatMap((m) => focused(asPlan, m, op.topic!) ?? []) : []
-  if (op.topic && picked.length) notes.push(`제목에 "${op.topic}"이 들어 있는 단원을 먼저 넣었어요.`)
-  if (op.topic && !picked.length) notes.push(`자료의 목차에서 "${op.topic}"이 들어간 남은 단원을 찾지 못해, 남은 순서대로 넣었어요.`)
+  const materials = reviewOnly ? [] : (only ? [only] : board.data.materials.filter((m) => m.subjectId === s.id && m.kind !== 'coding'))
+  const picked = topic ? materials.flatMap((m) => focused(asPlan, m, topic) ?? []) : []
+  if (topic && picked.length) notes.push(`제목에 "${topic}"이 들어 있는 단원을 먼저 넣었어요.`)
+  if (topic && !reviewOnly && !picked.length) notes.push(`자료의 목차에서 "${topic}"이 들어간 남은 단원을 찾지 못해, 남은 순서대로 넣었어요.`)
   const stocks: { m: PlanMaterial; stock: Stock; unit: number; anywhere: boolean }[] = (picked.length ? picked : materials)
     .map((m) => ({ m, stock: stockOf(asPlan, m, board.today, 120), unit: pace(asPlan, m) ?? fallbackPace(m), anywhere: picked.length > 0 }))
   let added = 0
-  const size = Math.min(60, Math.max(30, up5(goal / Math.max(1, days.length))))
-  for (let round = 0; round < 2 && added < goal - 10; round++) {
+  for (let round = 0; round < rounds && added < goal - 10; round++) {
     const load = (d: string) => board.on(d).filter((i) => i.subjectId === s.id).length * 2 + board.total(d) / Math.max(1, board.limit(d))
     let progress = false
     for (const date of [...days].sort((a, b) => load(a) - load(b) || a.localeCompare(b))) {
@@ -514,7 +607,7 @@ function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[]
       const done = board.attempt(() => {
         // 자리가 없으면 덜 급한 일정을 다른 날로 옮긴다. 옮길 곳이 없으면 이날은 늘리지 않는다.
         for (let tries = 0; tries < 2 && board.limit(date) - board.total(date) < size; tries++) {
-          const other = board.movable(date, date).filter((i) => i.base && !own(i) && (i.subjectId === s.id
+          const other = board.movable(date, date).filter((i) => i.base && !own(i) && (i.subjectId === s.id || i.subjectId === yields
             || board.subject(i.subjectId).priority > s.priority || (board.subject(i.subjectId).priority === s.priority && board.deadline(i.subjectId) >= board.deadline(s.id))))
             .sort((a, b) => board.subject(b.subjectId).priority - board.subject(a.subjectId).priority || Number(Boolean(a.materialId)) - Number(Boolean(b.materialId)) || b.plannedMinutes - a.plannedMinutes)[0]
           if (!other) return false
@@ -531,7 +624,7 @@ function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[]
           if (!anywhere && last >= date) continue
           const piece = stock.next(size, Math.min(room, 120), unit)
           if (!piece) continue
-          const item = board.add({ subjectId: s.id, materialId: m.id, sectionId: piece.sectionId ?? null, title: clip(m.title, 300), scope: piece.scope, date, startTime: '19:00', plannedMinutes: piece.minutes, order: `${date} 99`, off: true, why: `${name}의 비중을 늘려요` })
+          const item = board.add({ subjectId: s.id, materialId: m.id, sectionId: piece.sectionId ?? null, title: clip(m.title, 300), scope: piece.scope, date, startTime: '19:00', plannedMinutes: piece.minutes, order: `${date} 99`, off: true, why })
           const order = item.materialId
           item.materialId = null
           const ok = board.place(item, date, date, date)
@@ -543,7 +636,7 @@ function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[]
         }
         const minutes = fiveDown(Math.min(size, room))
         if (minutes < SHORTEST) return false
-        const item = board.add({ ...review(s), date, startTime: '19:00', plannedMinutes: minutes, order: `${date} 99`, off: true, why: `${name}의 비중을 늘려요` })
+        const item = board.add({ ...review(s), date, startTime: '19:00', plannedMinutes: minutes, order: `${date} 99`, off: true, why })
         if (!board.place(item, date, date, date)) return false
         added += minutes
         return true
@@ -552,9 +645,7 @@ function weigh(board: Board, op: Extract<Op, { op: 'weight' }>, labels: string[]
     }
     if (!progress) break
   }
-  if (added < goal - 10) notes.push(added
-    ? `${name}을 ${hours(goal)} 늘리려 했지만 빈 시간이 모자라 ${hours(added)}만 늘렸어요.`
-    : `${name}을 늘릴 빈 시간이 없어요. 하루 공부 시간을 늘리거나 다른 과목을 줄여야 해요.`)
+  return added
 }
 
 // ───────── 미리보기를 보여 주기 전의 검사 ─────────

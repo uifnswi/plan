@@ -92,8 +92,10 @@ Edge Function `study-plan`은 로그인한 사용자의 `POST`만 받습니다. 
 | `status` | 없음 | `reason`, `used`(오늘 쓴 비율 0~1) |
 | `create` | `projectId`, `today`, `from`, `dailyMinutes`, `startTime` | `reason`, `used`, `plan`(미리보기) |
 | `save` | `create`와 같은 값, `entries` | `reason` |
-| `chat` | `projectId`, `today`, `text`(500자), `chatId`(새 대화면 `null`) | `reason`, `used`, `chatId` |
-| `recalculate` | `messageId`, `today` | `reason` |
+| `chat` | `projectId`, `text`(500자), `chatId`(새 대화면 `null`) | `reason`, `used`, `chatId` |
+| `recalculate` | `messageId`, 비중의 비율을 바꿀 때만 `index`(변경안 `ops`의 순서)와 `percent`(5~200, 줄이기는 90까지) | `reason` |
+
+`chat`과 `recalculate`의 오늘은 서버가 한국 시간으로 정합니다.
 
 `create`와 `chat`은 일정을 바꾸지 않습니다. `chat`의 답과 변경안은 `ai_chat_messages`에서 읽습니다. `recalculate`는 승인 전의 변경안을 지금 일정으로 다시 계산하며 AI를 부르지 않습니다. `save`는 모두 더하거나 하나도 더하지 않습니다. `reason`의 종류는 `src/data/types.ts`의 `AiPlanReason`에 있습니다.
 

@@ -408,7 +408,7 @@ export const supabaseRepository: PlannerRepository = {
   async dismissPlanChange(messageId) {
     result(await db().rpc('dismiss_plan_change', { message_id: messageId }))
   },
-  recalculatePlanChange: (messageId, today) => studyPlan<{ reason: AiPlanReason | null }>({ action: 'recalculate', messageId, today }),
+  recalculatePlanChange: (messageId, weight) => studyPlan<{ reason: AiPlanReason | null }>({ action: 'recalculate', messageId, ...weight }),
   undoPlanChange: (historyId) => planChange('undo_plan_change', { revision_id: historyId }),
   requestProposal: async () => { throw new Error('공식 ChatGPT 연결이 필요해요.') },
   resolveProposal: async () => { throw new Error('승인할 제안이 없어요.') },

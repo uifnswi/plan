@@ -122,6 +122,22 @@ test('an approved chat change is checked again, recorded and undone as one', asy
     assert.deepEqual(a.slice(0, 4), b.slice(0, 4))
   })
 
+  await t.test('a focus period, weekly rest days and a reopened rest day pass the same checks and come back', async () => {
+    const before = await snapshot()
+    const rest = await apply(await propose([{ op: 'rest', from: day(1), to: day(1) }]))
+    const message = await propose([{ op: 'limit', from: day(1), to: day(1), minutes: 120 }, { op: 'rest', from: day(4), to: day(18), weekdays: [new Date(day(5)).getUTCDay()] }, { op: 'overdue', from: day(1), to: day(10), gentle: true },
+      { op: 'focus', subjectId: english, from: day(1), to: day(3) }, { op: 'weight', subjectId: math, others: true, percent: 30, from: today, to: day(20) }])
+    const revision = await apply(message)
+    const list = (await one('select "restDates"::text[] as d from planner_settings')).d
+    assert.ok(!list.includes(day(1)) && [5, 12].every((n) => list.includes(day(n))) && list.length === 2)
+    for (const id of [finished, locked, timed]) assert.deepEqual(JSON.parse(await snapshot())[0].find((r) => r.id === id), JSON.parse(before)[0].find((r) => r.id === id))
+    await undo(revision)
+    await undo(rest)
+    const [a, b] = [JSON.parse(await snapshot()), JSON.parse(before)]
+    assert.deepEqual(a.slice(0, 4), b.slice(0, 4))
+    assert.deepEqual(a[4][0]?.restDates ?? [], [])
+  })
+
   await t.test('a preview is refused after any change on another device', async () => {
     const edits = [
       ['a schedule', `update study_tasks set scope = scope || ' ' where id = '${second}'`],

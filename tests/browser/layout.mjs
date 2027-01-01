@@ -62,7 +62,8 @@ const tasks = Array.from({ length: 90 }, (_, i) => ({
 const tables = {
   projects: [project, { ...project, id: 'other', name: UNBROKEN }, { ...project, id: 'finished', status: 'completed', name: LONG }],
   subjects, materials, study_tasks: tasks,
-  planner_settings: [{ current_project: 'project', notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [0], restDates: Array.from({ length: 12 }, (_, i) => day(i * 3)) }],
+  // 쉬는 요일을 고정하면 토요일에는 오늘과 내일이 모두 쉬는 날이 되어 추천을 넣을 자리가 없다.
+  planner_settings: [{ current_project: 'project', notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [new Date(day(3)).getUTCDay()], restDates: Array.from({ length: 12 }, (_, i) => day(i * 3)) }],
   personal_events: Array.from({ length: 10 }, (_, i) => ({ id: `event-${i}`, title: LONG, date: day(i - 3), startTime: '12:00', endTime: '13:00', repeatId: null })),
   study_sessions: tasks.slice(0, 40).map((t, i) => ({ taskId: t.id, startedAt: `${day(-(i % 14))}T01:00:00Z`, endedAt: `${day(-(i % 14))}T05:00:00Z`, creditedSeconds: 14_000 })),
   plan_revisions: Array.from({ length: 8 }, (_, i) => ({ id: `revision-${i}`, created_at: `${day(-i)}T01:00:00Z`, task_ids: ['a', 'b'], kind: i % 2 ? 'replan' : 'import', restored_at: null, moves: [] })),
@@ -72,7 +73,7 @@ const tables = {
     { id: 'm2', role: 'assistant', text: LONG, status: null, detail: { kind: 'forecast', rows: ['enough', 'short', 'unknown', 'passed'].map((verdict, i) => ({ subjectId: `subject-${i}`, until: day(40), basis: i % 2 ? 'exam' : 'project', neededMinutes: 99_999, measured: false, expectedMinutes: 88_888, verdict })) } },
     { id: 'm3', role: 'user', text: UNBROKEN, detail: null, status: null },
     { id: 'm4', role: 'assistant', text: UNBROKEN, status: 'pending', detail: {
-      kind: 'change', today, label: LONG, scope: 'lasting',
+      kind: 'change', today, ops: [{ op: 'weight', subjectId: 'subject-0', percent: 30, assumed: true, others: true }], label: LONG, scope: 'lasting',
       changes: ['move', 'resize', 'add', 'remove'].flatMap((kind, k) => [0, 1, 2].map((i) => ({ kind, taskId: `${kind}-${i}`, subjectId: `subject-${i}`, title: i % 2 ? UNBROKEN : LONG, why: LONG,
         before: kind === 'add' ? null : { date: day(k), startTime: '19:30', plannedMinutes: 720, scope: UNBROKEN }, after: kind === 'remove' ? null : { date: day(k + 1), startTime: '09:00', plannedMinutes: 715, scope: LONG } }))),
       subjects: [{ subjectId: 'subject-0', field: 'note', before: UNBROKEN, after: `${LONG}\n${UNBROKEN}` }, { subjectId: 'subject-1', field: 'examDate', before: null, after: day(90) }],

@@ -419,6 +419,8 @@ export interface AiChange {
   /** 계산한 날. 날이 바뀌면 다시 계산해야 한다. */
   today: string
   label: string
+  /** 서버가 읽은 요청. 비중의 비율만 화면에서 바꿀 수 있다. */
+  ops: { op: string; subjectId?: SubjectId; percent?: number; assumed?: boolean; others?: boolean }[]
   /** once: 이번 일정만, lasting: 과목의 목표 설정도 바뀐다. */
   scope: 'once' | 'lasting'
   changes: AiTaskChange[]
@@ -443,7 +445,7 @@ export interface AiChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
-  detail: AiChange | { kind: 'forecast'; rows: AiForecast[] } | { kind: 'full_plan' | 'advice' | 'question' | 'note' } | null
+  detail: AiChange | { kind: 'forecast'; rows: AiForecast[] } | { kind: 'full_plan' | 'advice' | 'question' | 'note' } | { kind: 'undo'; revisionId: string; label: string } | null
   /** 변경안에만 있다. */
   status: 'pending' | 'applied' | 'dismissed' | 'replaced' | 'undone' | null
 }

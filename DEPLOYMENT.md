@@ -140,7 +140,7 @@ AI Gateway는 쓰지 않습니다. 로그나 캐시를 켜면 보낸 글이 저�
 
 - 022가 하는 일: 표 `ai_chats`, `ai_chat_messages`와 함수 9개를 만듭니다. `projects.dayLimits`(기본값 `{}`)와 `plan_revisions`의 `label`, `undo`, `messageId`(기본값 없음)를 더하고, `plan_revisions.kind`에 `chat`을 허용합니다. `replan_missed_tasks`는 날짜별 한도를 먼저 보도록 한 줄만 바뀌며, 한도를 정하지 않은 날은 전과 같습니다. 기존 행의 값, 정책, 다른 함수는 바꾸지 않습니다.
 - 되돌릴 때는 이전 화면과 함수를 배포합니다. 표와 열은 남겨 두어도 됩니다.
-- 실제 모델은 예시 데이터로 먼저 시험할 수 있습니다. 문장 10개에 많아도 약 920 Neurons입니다.
+- 실제 모델은 예시 데이터로 먼저 시험할 수 있습니다. 문장 20개에 많아도 약 1,900 Neurons입니다. 번호를 붙이면 그것만 시험합니다(`chat-requests.mjs 7,15`).
 
   ```sh
   CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰 node --experimental-strip-types tests/ai/chat-requests.mjs

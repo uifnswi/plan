@@ -2,7 +2,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { isDate, isTime, isUuid } from '../_shared/planEntries.ts'
 import { buildBrief, checkPlan, readAnswer, schedule, type PlanOptions } from './plan.ts'
 import type { ChatData } from './adjust.ts'
-import { answerChange, answerOf, buildChatBrief, CHAT_PROMPT, MAX_TEXT, currentOps, readReply, redact, type Turn } from './chat.ts'
+import { answerCancel, answerChange, answerOf, buildChatBrief, CHAT_PROMPT, MAX_TEXT, currentOps, isCancel, readReply, redact, withPercent, type Answer, type Turn } from './chat.ts'
+import { seoulToday } from './words.ts'
 import { AiError, askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, MODELS, mostNeurons, PLAN_PROMPT } from './workersAi.ts'
 
 const cors = {
@@ -89,9 +90,11 @@ Deno.serve(async (request) => {
   }
 
   const chat = async () => {
-    const { today, projectId, chatId } = body
+    const { projectId, chatId } = body
+    // 오늘은 기기의 시계가 아니라 서버가 한국 시간으로 정한다.
+    const today = seoulToday()
     const said = typeof body.text === 'string' ? redact(body.text.trim()) : ''
-    if (!isUuid(projectId) || (chatId != null && !isUuid(chatId)) || !said || said.length > MAX_TEXT || !isToday(today)) return json({ code: 'invalid' }, 400)
+    if (!isUuid(projectId) || (chatId != null && !isUuid(chatId)) || !said || said.length > MAX_TEXT) return json({ code: 'invalid' }, 400)
     if (!configured) return json({ reason: 'key_required' })
     // 데이터보다 먼저 읽는다. 그사이 바뀌면 승인할 때 거절된다.
     const state = ok(await supabase.rpc('plan_state', { project_id: projectId }))
@@ -100,30 +103,43 @@ Deno.serve(async (request) => {
     if (!data.subjects.some((s) => !s.archivedAt)) return json({ reason: 'nothing' })
     const found = chatId ? ok(await supabase.from('ai_chats').select('memory').eq('id', chatId).eq('projectId', projectId).maybeSingle()) as { memory: string[] } | null : null
     if (chatId && !found) return json({ code: 'invalid' }, 400)
-    const history: Turn[] = chatId ? (ok(await supabase.from('ai_chat_messages').select('role,text,status,label:detail->>label').eq('chatId', chatId).order('seq', { ascending: false }).limit(6)) as unknown as Turn[]).reverse() : []
+    const history: Turn[] = chatId ? (ok(await supabase.from('ai_chat_messages').select('role,text,status,label:detail->>label,ops:detail->ops,createdAt').eq('chatId', chatId).order('seq', { ascending: false }).limit(6)) as unknown as (Turn & { createdAt: string })[]).reverse().map((t) => ({ ...t, day: seoulToday(new Date(t.createdAt)) })) : []
+    const save = async (answer: Answer, remembered = '') => json({ reason: null, chatId: ok(await admin.rpc('save_chat_turn', {
+      account: user.id, project: projectId, chat: chatId ?? null, question: said, answer: answer.text, detail: { ...answer.detail, state }, remembered,
+    })), ...await usage() })
+    /** 승인하지 않은 변경안만 바로 취소한다. 승인한 변경은 되돌리기 단추를 보여 주기만 한다. */
+    const cancel = async () => {
+      const waiting = ok(await supabase.from('ai_chat_messages').select('id,label:detail->>label,ai_chats!inner(projectId)').eq('ai_chats.projectId', projectId).eq('status', 'pending').limit(1).maybeSingle()) as unknown as { id: string; label: string } | null
+      const last = ok(await supabase.from('plan_revisions').select('id,label').eq('project_id', projectId).eq('kind', 'chat').is('restored_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle()) as { id: string; label: string } | null
+      if (waiting) ok(await supabase.rpc('dismiss_plan_change', { message_id: waiting.id }))
+      return save(answerCancel(waiting?.label ?? null, last))
+    }
+    if (isCancel(said, data, today)) return await cancel()
     const brief = buildChatBrief(data, today, said, history, found?.memory ?? [])
     const reply = await ask(brief.text, CHAT_PROMPT)
     if (reply.reason) return json({ reason: reply.reason, ...await usage() })
     const understood = readReply(reply.content, brief, data, today)
-    const answer = understood && answerOf(data, today, understood)
+    // 새 변경안은 승인하지 않은 앞선 변경안을 대신하므로, 취소와 새 요청을 함께 말했으면 새 요청만 계산한다.
+    if (understood?.cancel && !understood.ops.length) return await cancel()
+    const answer = understood && answerOf(data, today, understood, brief.text)
     // 답을 쓸 수 없으면 대화에도 남기지 않는다.
     if (!answer || answer === 'rejected') return json({ reason: 'bad_answer', ...await usage() })
-    const saved = ok(await admin.rpc('save_chat_turn', {
-      account: user.id, project: projectId, chat: chatId ?? null, question: said, answer: answer.text, detail: { ...answer.detail, state }, remembered: understood!.remember,
-    }))
-    return json({ reason: null, chatId: saved, ...await usage() })
+    return await save(answer, understood!.remember)
   }
 
   /** 미리 본 뒤에 일정이 바뀌었을 때, 같은 요청을 지금 일정으로 다시 계산한다. AI를 부르지 않는다. */
   const recalculate = async () => {
-    const { today, messageId } = body
-    if (!isUuid(messageId) || !isToday(today)) return json({ code: 'invalid' }, 400)
+    const { messageId } = body
+    const today = seoulToday()
+    if (!isUuid(messageId)) return json({ code: 'invalid' }, 400)
     const message = ok(await supabase.from('ai_chat_messages').select('status,detail,ai_chats!inner(projectId)').eq('id', messageId).maybeSingle())
     if (message?.status !== 'pending') return json({ reason: 'changed' })
     const projectId = (message.ai_chats as unknown as { projectId: string }).projectId
+    const asked = body.percent === undefined ? message.detail.ops : withPercent(message.detail.ops, body.index, body.percent)
+    if (!asked) return json({ code: 'invalid' }, 400)
     const state = ok(await supabase.rpc('plan_state', { project_id: projectId }))
     const data = await load(projectId)
-    const ops = data && currentOps(message.detail.ops, data, today)
+    const ops = data && currentOps(asked, data, today)
     if (!data || data.project.status !== 'active' || !ops?.length) return json({ reason: 'outdated' })
     const answer = answerChange(data, today, ops)
     if (answer === 'rejected') return json({ reason: 'outdated' })

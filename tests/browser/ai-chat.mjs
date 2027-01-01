@@ -38,6 +38,7 @@ const change = {
   subjects: [], restDates: { add: [], remove: [] }, dayLimits: [{ date: day(1), before: null, after: 60 }],
   days: [{ date: day(1), before: 210, after: 60, limit: 60 }], minutes: [{ subjectId: 'toeic', before: 120, after: 90 }], notes: ['일정 1개(30분)는 계획에서 빠져요.'], usualLimit: 240,
 }
+const weight = { ...change, label: '한능검 비중 30% 늘리기', ops: [{ op: 'rest', from: day(1), to: day(1) }, { op: 'weight', subjectId: 'history', percent: 30, assumed: true, from: today, to: day(40) }], notes: ['얼마나 늘릴지 말하지 않아 기본값 30%로 계산했어요.'] }
 const lasting = { ...change, label: '한능검 시험일 변경', scope: 'lasting', changes: [], dayLimits: [], days: [], minutes: [], notes: [], subjects: [{ subjectId: 'history', field: 'examDate', before: day(20), after: day(34) }] }
 
 let browser
@@ -62,7 +63,7 @@ async function check(width) {
       say(id, 'assistant', reply.text, reply.detail, reply.detail?.kind === 'change' ? 'pending' : null)
       return { reason: null, chatId: id, used: 0.05 }
     },
-    recalculate: (body) => { const m = messages.find((x) => x.id === body.messageId); m.text = '다시 계산한 변경안이에요.'; m.detail = { ...m.detail, today }; return { reason: null } },
+    recalculate: (body) => { const m = messages.find((x) => x.id === body.messageId); m.text = '다시 계산한 변경안이에요.'; m.detail = { ...m.detail, today, ops: m.detail.ops.map((o, i) => (i === body.index ? { ...o, percent: body.percent, assumed: undefined } : o)) }; return { reason: null } },
   }
   const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers: 'block', viewport: { width, height: 900 }, reducedMotion: 'reduce' })
   await context.route(new RegExp(`${ref}\\.supabase\\.co`), async (route) => {
@@ -132,7 +133,7 @@ async function check(width) {
   assert.equal(await input.inputValue(), '')
   await ask('내일은 1시간만', { text: '내일 1시간까지만 공부. 일정 1개를 옮겨요.', detail: change })
   await page.getByText('일정 4개를 바꿀까요?').waitFor()
-  assert.deepEqual([calls.at(-1).chatId, calls.at(-1).projectId, calls.at(-1).today], [chats[0].id, 'p', today])
+  assert.deepEqual([calls.at(-1).chatId, calls.at(-1).projectId], [chats[0].id, 'p'])
   for (const text of ['옮기는 일정', '시간이 바뀌는 일정', '새로 넣는 일정', '빼는 일정', '이번 일정만 바꿔요. 과목의 목표와 시험일은 그대로예요.', '그날 공부할 수 있는 시간을 넘어요']) await page.getByText(text, { exact: true }).waitFor()
   await page.getByText('2시간 → 1시간 30분').waitFor()
   await shot('preview')
@@ -172,6 +173,31 @@ async function check(width) {
   await page.getByText('취소했어요. 일정은 바뀌지 않았어요.').waitFor()
   assert.equal(applied(), 2)
 
+  // 말하지 않은 비율은 기본값이라고 보여 주고, 고르면 AI 없이 다시 계산한다. 그래도 승인 전에는 바뀌지 않는다.
+  await ask('한능검 비중을 늘려 줘', { text: '한능검 비중 30% 늘리기. 일정 4개를 바꿔요.', detail: weight })
+  await page.getByText('한능검 공부 시간을 얼마나 늘릴까요? (기본값)').waitFor()
+  await shot('weight')
+  const chatted = calls.filter((c) => c.action === 'chat').length
+  await page.getByRole('button', { name: /30% 늘리기/ }).click()
+  await page.getByRole('option', { name: '50% 늘리기', exact: true }).click()
+  await page.getByRole('button', { name: /50% 늘리기/ }).waitFor()
+  assert.deepEqual(calls.at(-1), { action: 'recalculate', messageId: messages.at(-1).id, index: 1, percent: 50 })
+  assert.equal(await page.getByText('(기본값)').count(), 0)
+  assert.deepEqual([calls.filter((c) => c.action === 'chat').length, applied()], [chatted, 2])
+  await button('승인하고 반영하기').click()
+  await page.getByText('승인해서 반영했어요.').waitFor()
+
+  // 말로 취소하면 무엇을 되돌리는지 보여 주고, 눌러야 되돌린다.
+  const undone = () => calls.filter((c) => c.action === 'undo').length
+  const before = undone()
+  await ask('아까 바꾼 계획 취소해 줘', { text: '마지막으로 승인한 변경은 "한능검 비중 30% 늘리기"예요.', detail: { kind: 'undo', revisionId: history[0].id, label: '한능검 비중 30% 늘리기' } })
+  await button('이 변경 되돌리기').waitFor()
+  await shot('undo')
+  assert.equal(undone(), before)
+  await button('이 변경 되돌리기').click()
+  await page.getByText('되돌렸어요.', { exact: true }).waitFor()
+  assert.equal(undone(), before + 1)
+
   // 어제 만든 변경안은 그대로 승인할 수 없다.
   await ask('내일은 1시간만', { text: '어제 계산한 변경안', detail: { ...change, today: day(-1) } })
   await page.getByText('다른 날에 계산한 변경안이라').waitFor()
@@ -199,7 +225,7 @@ async function check(width) {
   await button('대화 삭제').click()
   await page.getByText('저장한 대화 1개').waitFor()
   assert.equal(chats.length, 1)
-  assert.equal(history.length, 1, 'the change record stays')
+  assert.equal(history.length, 2, 'the change records stay')
   await page.getByText('내일 1시간까지만 공부 (되돌림)').waitFor()
   assert.deepEqual(errors, [])
   await context.close()

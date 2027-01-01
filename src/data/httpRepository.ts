@@ -110,7 +110,7 @@ export const httpRepository: PlannerRepository = {
   sendChat: (p, input) => send('POST', `/projects/${id(p)}/ai-chats/messages`, input),
   applyPlanChange: (m, today) => send('POST', `/ai-changes/${id(m)}/approval`, { today }),
   dismissPlanChange: (m) => send('DELETE', `/ai-changes/${id(m)}`),
-  recalculatePlanChange: (m, today) => send('POST', `/ai-changes/${id(m)}/recalculation`, { today }),
+  recalculatePlanChange: (m, weight) => send('POST', `/ai-changes/${id(m)}/recalculation`, weight ?? {}),
   undoPlanChange: (h) => send('POST', `/proposals/history/${id(h)}/undo`),
 }
 
