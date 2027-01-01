@@ -100,3 +100,9 @@ html:not([data-pointer]) .wheel:focus-visible + div { background-color: var(--co
 /* 고르는 창은 누른 자리에서 짧게 나타난다. */
 .picker:popover-open { animation: picker-in 0.16s var(--ease-settle); }
 @keyframes picker-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* 월간 보기: 주들이 창의 남은 높이를 나눠 채운다. 일정이 많은 주가 먼저 차지하고, 모자라면 아래로 늘어난다. */
+.month-fit { --above: 24rem; }
+@media (min-width: 64rem) { .month-fit { --above: 16rem; } }
+.month-fit [role='rowgroup']:has(> [role='row'] > [role='cell'][data-date]) { min-height: calc(100dvh - var(--above)); }
+.month-fit [role='row']:has(> [role='cell'][data-date]) { flex: 1 0 auto !important; min-height: 3rem; }

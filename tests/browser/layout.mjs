@@ -248,6 +248,24 @@ async function run(browser, size) {
     async calendar() {
       await go('/calendar')
       for (const view of ['일간', '주간', '월간']) { await button(view, true).click(); await page.waitForTimeout(250); await check(`calendar ${view}`); await bottom(`calendar ${view}`) }
+      // 월간 보기는 일정을 접지 않고 그 주의 칸을 늘린다.
+      note('calendar 월간', await page.evaluate((today) => {
+        const shown = [...document.querySelectorAll(`[data-date="${today}"] [role=listitem]`)].filter((e) => e.checkVisibility({ visibilityProperty: true })).length
+        const out = [...document.querySelectorAll('[data-date] [role=listitem]')].filter((e) => e.getBoundingClientRect().bottom > e.closest('[data-date]').getBoundingClientRect().bottom + 1).length
+        return [...(shown < 8 ? [`only ${shown} plans are shown on a busy day`] : []), ...(out ? [`${out} plans spill out of their day`] : [])]
+      }, today))
+      // 일정이 적은 달은 스크롤하지 않아도 마지막 주까지 보인다.
+      if (width >= 768 && height >= 720) {
+        for (let i = 0; i < 2; i++) await button('다음', true).click()
+        await page.waitForTimeout(250)
+        await check('calendar 월간 한눈에')
+        note('calendar 월간 한눈에', await page.evaluate(() => {
+          const cells = [...document.querySelectorAll('[role=cell][data-date]')]
+          const end = Math.max(...cells.map((e) => e.getBoundingClientRect().bottom))
+          return !cells.length || end > innerHeight || end < innerHeight - 60 ? [`the month ends at ${Math.round(end)}px in a ${innerHeight}px window`] : []
+        }))
+        await button('오늘', true).click()
+      }
       await button('일정 추가').click()
       await page.locator('dialog[open]').getByRole('button', { name: '고정 일정' }).click(); await inDialog('calendar fixed', true)
       await button('일간', true).click(); await page.waitForTimeout(200)

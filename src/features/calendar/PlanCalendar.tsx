@@ -73,7 +73,7 @@ export function PlanCalendar(p: Props) {
     }
     const time = event.start ? timeOf(event.start) : ''
     return (
-      <div title={full} className={`flex h-full min-w-0 gap-1.5 overflow-clip ${month || isShort ? 'items-center px-1.5 py-0.5' : 'items-start p-1.5'}`}>
+      <div title={full} className={`flex h-full min-w-0 gap-1.5 overflow-clip ${month ? 'items-center px-1.5 max-lg:py-0.5' : isShort ? 'items-center px-1.5 py-0.5' : 'items-start p-1.5'}`}>
         {subject && <SubjectShape shape={subject.shape} color={subject.color} fill={0} done={task.done} size={month || isShort ? 15 : 20} stroke={1.25} />}
         <div className="min-w-0 flex-1 text-caption leading-tight">
           <p className={`overflow-hidden font-medium ${month || isShort ? 'whitespace-nowrap' : ''}`}>{event.title}</p>
@@ -101,7 +101,9 @@ export function PlanCalendar(p: Props) {
       eventInteractive
       editable
       longPressDelay={350}
-      dayMaxEvents={compact ? 6 : 4}
+      // 일정이 많은 주는 접지 않고 칸을 늘려 모두 보여 준다.
+      dayMaxEvents={false}
+      fixedWeekCount={false}
       allDaySlot={false}
       slotMinTime={`${firstHour}:00`}
       slotMaxTime="24:00"
@@ -141,7 +143,7 @@ export function PlanCalendar(p: Props) {
       blockEventClass={({ event, view }) => {
         const task = event.extendedProps.task as StudyTask | undefined
         const fill = !task || task.done ? 'bg-(--fc-event-color)' : 'bg-[color-mix(in_srgb,var(--fc-event-color)_42%,var(--color-paper))]'
-        return `${fill} ${view.type === 'dayGridMonth' ? 'mx-0.5 mb-0.5 rounded-md' : 'rounded-lg ring-2 ring-paper'} ${view.type === 'dayGridMonth' && compact ? 'h-1.5 min-h-1.5' : ''}`
+        return `${fill} ${view.type === 'dayGridMonth' ? 'mx-0.5 mb-0.5 rounded-md lg:mb-px' : 'rounded-lg ring-2 ring-paper'} ${view.type === 'dayGridMonth' && compact ? 'h-1.5 min-h-1.5' : ''}`
       }}
       columnEventInnerClass="h-full min-h-0 overflow-clip"
       dayLaneInnerClass="mx-0.5"
@@ -162,12 +164,12 @@ export function PlanCalendar(p: Props) {
       }}
       dayHeaders={!(compact && p.controller.view?.type === 'timeGridDay')}
       dayRowClass="border border-line"
-      dayCellClass={({ date, isOther }) => `border border-line ${compact ? 'min-h-20' : 'min-h-34'} ${isOther ? 'opacity-40' : ''} ${isRest(dateOf(date)) ? 'rest-day' : ''}`}
+      dayCellClass={({ date, isOther }) => `border border-line ${isOther ? 'opacity-40' : ''} ${isRest(dateOf(date)) ? 'rest-day' : ''}`}
       dayCellTopContent={({ date }) => {
         const iso = dateOf(date)
         return (
-          <span className="flex items-center gap-1.5 p-1 text-caption">
-            <span className={`grid h-7 min-w-7 place-items-center rounded-full font-semibold ${iso === p.today ? 'bg-ink text-paper' : ''}`}>{Number(iso.slice(8))}</span>
+          <span className="flex items-center gap-1.5 p-1 text-caption lg:py-0.5">
+            <span className={`grid h-7 min-w-7 lg:h-6 lg:min-w-6 place-items-center rounded-full font-semibold ${iso === p.today ? 'bg-ink text-paper' : ''}`}>{Number(iso.slice(8))}</span>
             {isRest(iso) && !compact && <span className="text-muted">쉬는 날</span>}
           </span>
         )
@@ -180,9 +182,6 @@ export function PlanCalendar(p: Props) {
       slotHeaderFormat={{ hour: 'numeric', hour12: false }}
       nowIndicatorLineClass="-mt-px border border-ink"
       nowIndicatorDotClass="-m-[5px] size-2.5 rounded-full bg-ink"
-      moreLinkClass="mx-1 cursor-pointer rounded text-caption text-muted"
-      moreLinkContent={({ num }) => `${num}개 더`}
-      moreLinkClick="timeGridDay"
     />
   )
 }

@@ -80,18 +80,21 @@ export function CalendarPage() {
   }
 
   return (
-    <div className="pt-2 md:pt-6">
-      <div className="flex items-end justify-between gap-2 max-md:items-center">
-        <h1 className="text-[1.625rem] leading-tight whitespace-nowrap max-[359px]:text-[1.1875rem] font-semibold tracking-tight md:text-title" aria-live="polite">{titleOf(range.view, range.start, range.end)}</h1>
-        <div className="flex items-center max-md:-mr-3 md:gap-1">
+    <div className="pt-2 md:pt-6 lg:pt-2">
+      {/* 넓은 화면에서는 제목과 버튼을 한 줄에 놓아 달력이 쓸 높이를 남긴다. */}
+      <div className="lg:flex lg:items-center lg:gap-6">
+      <div className="flex items-end justify-between gap-2 max-md:items-center lg:contents">
+        <h1 className="text-[1.625rem] leading-tight whitespace-nowrap max-[359px]:text-[1.1875rem] font-semibold tracking-tight md:text-title lg:mr-auto lg:text-[2.5rem]" aria-live="polite">{titleOf(range.view, range.start, range.end)}</h1>
+        <div className="flex items-center max-md:-mr-3 md:gap-1 lg:order-1">
           <Button variant="quiet" size="icon" aria-label="이전" onClick={() => controller.prev()}><ChevronLeft size={22} /></Button>
           <Button variant="quiet" className="!px-2 md:!px-3" onClick={() => controller.gotoDate(today)}>오늘</Button>
           <Button variant="quiet" size="icon" aria-label="다음" onClick={() => controller.next()}><ChevronRight size={22} /></Button>
         </div>
       </div>
-      <div className="mt-4 flex items-center justify-between gap-3">
+      <div className="mt-4 flex items-center justify-between gap-3 lg:contents">
         <FilterTabs label="보기" options={views} value={range.view} onChange={(v) => controller.changeView(v)} />
-        <Button onClick={() => add(newSlot)} aria-label="일정 추가" className="max-sm:size-11 max-sm:!px-0" disabled={!canAdd}><Plus size={19} /><span className="max-sm:sr-only">일정 추가</span></Button>
+        <Button onClick={() => add(newSlot)} aria-label="일정 추가" className="max-sm:size-11 max-sm:!px-0 lg:order-2" disabled={!canAdd}><Plus size={19} /><span className="max-sm:sr-only">일정 추가</span></Button>
+      </div>
       </div>
       <div role="group" aria-label="과목 필터" className="-mx-5 mt-3 flex gap-1 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:mx-0 md:px-0">
         {subjects.map((s) => {
@@ -121,7 +124,7 @@ export function CalendarPage() {
         </div>
       )}
 
-      <div className="mt-4 max-md:-mx-3">
+      <div className={`mt-4 max-md:-mx-3 ${range.view === 'dayGridMonth' && !compact ? 'month-fit lg:mt-2' : ''}`}>
         <PlanCalendar
           controller={controller} initialView={initialView} initialDate={today} today={today}
           tasks={shown} fixedEvents={fixedEvents} subjectOf={byId} isRest={isRest} compact={compact} tight={tight}
