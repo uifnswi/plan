@@ -27,7 +27,8 @@ const tables = {
   plan_revisions: [{ id: 'r', created_at: `${today}T01:00:00Z`, task_ids: ['a', 'b'], kind: 'import', source: 'ai', restored_at: null, moves: [] }],
 }
 const entries = Array.from({ length: 20 }, (_, i) => ({ subjectId: i % 2 ? 'history' : 'toeic', ...(i % 2 ? {} : { materialId: 'rc' }), date: day(1 + Math.floor(i / 2)), startTime: i % 2 ? '10:10' : '09:00', title: i % 2 ? '한능검 복습' : '토익 RC 기본서', scope: i % 2 ? '앞에서 공부한 범위' : `${159 + i * 8}~${174 + i * 8}쪽`, plannedMinutes: 60 }))
-const plan = { entries, summary: '토익 RC를 먼저 끝내고 마지막 두 주에 복습을 늘려요.', reasons: [{ subjectId: 'toeic', text: '목표 점수까지 차이가 커서 시간을 더 줬어요.' }], leftovers: [{ materialId: 'rc', amount: '42쪽' }], lowFrequency: [{ subjectId: 'history', weeks: 2 }], shortProblemDays: 0, noCodingSubject: false }
+const plan = { entries, summary: '토익 RC를 먼저 끝내고 마지막 두 주에 복습을 늘려요.', reasons: [{ subjectId: 'toeic', text: '목표 점수까지 차이가 커서 시간을 더 줬어요.' }], leftovers: [{ materialId: 'rc', amount: '42쪽' }], lowFrequency: [{ subjectId: 'history', weeks: 2 }], shortProblemDays: 0, noCodingSubject: false,
+  goals: [{ subjectId: 'toeic', examDate: null, until: day(40), shortMinutes: 170, extraPerDay: 5, prepMinutes: null }, { subjectId: 'history', examDate: day(20), until: day(19), shortMinutes: 0, extraPerDay: 0, prepMinutes: 600 }], heavy: { actualMinutes: 70, plannedMinutes: 200 } }
 
 let browser
 let server
@@ -73,7 +74,9 @@ async function check(width) {
   replies.create = { reason: null, used: 0.05, plan }
   await button('AI로 계획 만들기').click()
   await page.getByText('일정 20개를 추가할까요?').waitFor()
-  await page.getByText('기간 안에 넣지 못한 분량이 42쪽 있어요').waitFor()
+  await page.getByText(/약 2시간 50분이 부족해요. 남는 분량: 토익 RC 기본서 42쪽\./).waitFor()
+  await page.getByText(/시험 직전 복습과 실전 연습은 10시간이에요/).waitFor()
+  await page.getByText(/최근 4주에는 공부한 날 평균 1시간 10분/).waitFor()
   await shot('preview')
   assert.ok(calls.every((c) => c.action !== 'save'), 'nothing is saved before the approval')
 

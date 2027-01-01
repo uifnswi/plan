@@ -73,6 +73,7 @@ export function quality(data, plan) {
     tasks: plan.entries.length,
     hours: Math.round(plan.entries.reduce((sum, e) => sum + e.plannedMinutes, 0) / 60),
     leftovers: plan.leftovers.map((l) => `${data.materials.find((m) => m.id === l.materialId).title} ${l.amount}`),
+    goals: plan.goals.filter((g) => g.examDate || g.shortMinutes).map((g) => ({ ...g, subjectId: data.subjects.find((s) => s.id === g.subjectId).name })),
     lowFrequencyWeeks: plan.lowFrequency.reduce((sum, l) => sum + l.weeks, 0),
     hoursBySubject: Object.fromEntries(data.subjects.map((s) => [s.name, Math.round(plan.entries.filter((e) => e.subjectId === s.id).reduce((sum, e) => sum + e.plannedMinutes, 0) / 60)])),
     studyDaysByWeek: Object.fromEntries(data.subjects.map((s) => [s.name, weeks(s.id)])),

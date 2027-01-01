@@ -112,7 +112,7 @@ API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer
 
 1. Cloudflare 대시보드의 Workers & Pages에서 계정 요금제가 **Workers Free**인지 확인합니다. Free에서는 한도를 넘으면 오류로 끝나고 요금이 없습니다. Paid에서는 10,000 Neurons를 넘는 만큼 요금이 나옵니다. 앱은 하루 9,000에서 멈추지만 같은 계정의 다른 Workers AI 사용량은 셀 수 없습니다.
 2. Workers AI 화면의 **Use REST API**에서 Workers AI 토큰을 만듭니다. 권한은 `Workers AI - Read`와 `Workers AI - Edit`만, 대상은 이 계정만 고릅니다.
-3. 모델을 견줍니다. 네 모델을 한 번씩 부르며 가장 많이 써도 약 1,600 Neurons입니다.
+3. (2027-01-01에 마쳤고 Gemma 4로 정했습니다. 모델을 바꿀 때만 다시 합니다.) 모델을 견줍니다. 네 모델을 한 번씩 부르며 가장 많이 써도 약 1,600 Neurons입니다.
 
    ```sh
    CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰 node --experimental-strip-types tests/ai/compare-models.mjs

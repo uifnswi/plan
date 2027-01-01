@@ -96,6 +96,7 @@ async function open(browser, viewport, signedIn = true) {
     if (name === 'study-plan') return route.fulfill({ json: { reason: null, used: 1, plan: {
       entries: Array.from({ length: 12 }, (_, i) => ({ subjectId: `subject-${i % 8}`, date: day(1 + Math.floor(i / 2)), startTime: i % 2 ? '19:30' : '09:00', title: i % 2 ? LONG : UNBROKEN, scope: i % 2 ? UNBROKEN : LONG, plannedMinutes: 120 })),
       summary: `${LONG} ${UNBROKEN}`, reasons: [{ subjectId: 'subject-1', text: UNBROKEN }, { subjectId: 'subject-0', text: LONG }], leftovers: [{ materialId: 'empty', amount: '12345쪽' }], lowFrequency: [{ subjectId: 'subject-1', weeks: 12 }], shortProblemDays: 30, noCodingSubject: false,
+      goals: [{ subjectId: 'subject-0', examDate: day(9), until: day(8), shortMinutes: 99_999, extraPerDay: 1000, prepMinutes: 9999 }, { subjectId: 'subject-1', examDate: day(9), until: day(8), shortMinutes: 0, extraPerDay: 0, prepMinutes: 0 }], heavy: { actualMinutes: 61, plannedMinutes: 1439 },
     } }, headers })
     let rows = tables[name] ?? []
     const id = url.searchParams.get('id')

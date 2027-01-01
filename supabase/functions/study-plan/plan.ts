@@ -409,11 +409,54 @@ export interface PlanPreview {
   shortProblemDays: number
   /** 하루 목표는 있는데 일정을 넣을 과목을 정하지 않았다. */
   noCodingSubject: boolean
+  /** 과목마다 목표일까지 끝낼 수 있는지 잰 값 */
+  goals: PlanGoal[]
+  /** 최근 4주의 실제 하루 공부보다 계획이 훨씬 많을 때만 있다. */
+  heavy: { actualMinutes: number; plannedMinutes: number } | null
   dropped: number
+}
+export interface PlanGoal {
+  subjectId: string
+  examDate: string | null
+  /** 시험 전날 또는 계획의 마지막 날 */
+  until: string
+  /** 끝내지 못한 분량에 더 필요한 시간. 0이면 모두 넣었다. */
+  shortMinutes: number
+  /** 모두 끝내려면 공부하는 날마다 더 필요한 시간 */
+  extraPerDay: number
+  /** 시험 직전 기간에 넣은 복습과 실전 연습. 시험이 계획과 떨어져 있으면 null */
+  prepMinutes: number | null
+}
+
+/** 시험 전 공부하는 날의 30%, 많아도 10일을 복습과 실전 연습 기간으로 본다. */
+const PREP_SHARE = 0.3
+const PREP_DAYS = 10
+/** 시험 대비가 하루의 남은 시간을 다 쓰지 않게 한다. 여러 시험이 겹쳐도 합이 이 비율을 넘지 않는다. */
+const PREP_MOST = 0.6
+
+/** 최근 4주에 실제로 공부한 날의 평균과 견준다. 기록한 날이 5일보다 적으면 판단하지 않는다. */
+function heavyOf(data: PlanData, options: PlanOptions, entries: PlanEntry[]): PlanPreview['heavy'] {
+  const since = addDays(options.today, -28)
+  const actual = new Map<string, number>()
+  for (const t of data.tasks) {
+    const day = t.doneOn ?? t.date
+    const minutes = (t.studiedSeconds + t.loggedSeconds) / 60
+    if (minutes > 0 && day >= since && day < options.today) actual.set(day, (actual.get(day) ?? 0) + minutes)
+  }
+  const planned = new Map<string, number>()
+  for (const e of entries) planned.set(e.date, (planned.get(e.date) ?? 0) + e.plannedMinutes)
+  if (actual.size < 5 || !planned.size) return null
+  for (const t of holding(data)) if (planned.has(t.date)) planned.set(t.date, planned.get(t.date)! + t.plannedMinutes)
+  const average = (days: Map<string, number>) => Math.round([...days.values()].reduce((a, b) => a + b, 0) / days.size)
+  const [actualMinutes, plannedMinutes] = [average(actual), average(planned)]
+  return plannedMinutes > actualMinutes * 1.5 ? { actualMinutes, plannedMinutes } : null
 }
 
 /** AI도 기록도 알려 주지 않았을 때 한 단위의 시간(분) */
 const fallbackPace = (m: PlanMaterial) => (byItem(m) || m.unit === '강' ? 40 : m.unit === '쪽' ? 3 : m.unit === '일차' ? 40 : 5)
+
+const REVIEW = '앞에서 공부한 범위'
+const PRACTICE = '가지고 있는 자료로 시간을 재고 풀기'
 
 /** 날짜마다 최소 학습 빈도를 위해 먼저 자리를 잡아 둘 과목 */
 type Reserved = Map<string, Set<string>>
@@ -421,12 +464,14 @@ interface Arranged { plan: PlanPreview; missing: { subjectId: string; days: stri
 
 /**
  * 학습 분량으로 하루가 차면 최소 학습 빈도를 채울 자리가 없다. 모자란 주에는 그 과목의 자리를 먼저 잡고 다시 배치한다.
- * 남는 분량이 늘어나는 배치는 쓰지 않는다.
+ * 최소 빈도는 사용자가 정한 값이라 교재를 더 나가는 것보다 먼저 지킨다. 다만 짧은 복습이 실제 학습을 10% 넘게 밀어내면
+ * 쓰지 않는다. 늘어난 남은 분량과 채우지 못한 주는 미리보기에 알린다.
  */
 export function schedule(data: PlanData, options: PlanOptions, brief: Brief, answer: Answer): PlanPreview {
   const reserved: Reserved = new Map()
   let now = arrange(data, options, brief, answer, reserved)
   let best = now
+  const most = now.remaining + now.plan.entries.filter((e) => e.materialId).reduce((sum, e) => sum + e.plannedMinutes, 0) * 0.1
   const short = (a: Arranged) => a.missing.reduce((sum, m) => sum + m.count, 0)
   for (let round = 0; round < 8 && now.missing.length; round++) {
     let added = false
@@ -437,7 +482,8 @@ export function schedule(data: PlanData, options: PlanOptions, brief: Brief, ans
     }
     if (!added) break
     now = arrange(data, options, brief, answer, reserved)
-    if (now.remaining <= best.remaining && short(now) < short(best)) best = now
+    if (now.remaining > most) continue
+    if (short(now) < short(best) || (short(now) === short(best) && now.remaining < best.remaining)) best = now
   }
   return best.plan
 }
@@ -469,6 +515,32 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
     entries.push({ subjectId: s.id, materialId, ...(piece.sectionId ? { sectionId: piece.sectionId } : {}), date: day.date, startTime, title: clip(title, 300), scope: piece.scope, plannedMinutes: piece.minutes })
     return true
   }
+  // 시험 직전의 복습과 실전 연습은 AI가 빠뜨려도 들어가도록 학습 분량보다 먼저 넣는다.
+  const prepFrom = new Map<string, string>()
+  const prepByWeek = new Map<string, number>()
+  const prepLimit = new Map(days.map((d) => [d, d.left * PREP_MOST]))
+  for (const s of [...brief.subjects.values()].filter((x) => x.examDate && x.examDate <= addDays(options.to, 7)).sort((a, b) => a.examDate!.localeCompare(b.examDate!) || a.priority - b.priority)) {
+    const before = days.filter((d) => d.date <= until(s))
+    const last = before.slice(-Math.min(PREP_DAYS, Math.max(1, Math.round(before.length * PREP_SHARE))))
+    if (!last.length) continue
+    prepFrom.set(s.id, last[0]!.date)
+    const need = [...stocks].filter(([ref]) => subjectOf(ref) === s).reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0)
+    const daily = Math.min(LONGEST, Math.max(30, up5(need ? need / before.length : 60)))
+    last.forEach((day, i) => {
+      const minutes = Math.floor(Math.min(daily, prepLimit.get(day)!) / 5) * 5
+      const half = Math.floor(minutes / 10) * 5
+      // 길면 실전 연습과 복습을 함께, 짧으면 번갈아 넣고 마지막 날은 복습으로 끝낸다.
+      const parts: [string, number][] = minutes >= 60 ? [['practice', minutes - half], ['review', half]] : [[(last.length - i) % 2 ? 'review' : 'practice', minutes]]
+      for (const [kind, part] of parts) {
+        const size = Math.floor(Math.min(part, day.room) / 5) * 5
+        if (size < SHORTEST || !add(day, s, `${s.name} ${kind === 'review' ? '복습' : '실전 연습'}`, { minutes: size, scope: kind === 'review' ? REVIEW : PRACTICE }, undefined, true)) continue
+        prepLimit.set(day, prepLimit.get(day)! - size)
+        const key = `${s.id}/${weekOf(day.date)}`
+        prepByWeek.set(key, (prepByWeek.get(key) ?? 0) + size)
+      }
+    })
+  }
+
   const low = new Map<string, number>()
   const missed: Arranged['missing'] = []
 
@@ -492,11 +564,24 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
       if (!stocks.get(ref)!.empty() && minutes >= 5) wanted.set(key, { ...item, minutes: item.minutes + minutes })
     }
     carry.clear()
+    // 먼저 넣은 시험 대비만큼은 AI가 정한 복습과 실전 연습에서 뺀다.
+    for (const item of wanted.values()) if (item.kind !== 'learn') {
+      const key = `${item.s.id}/${week}`
+      const already = Math.min(item.minutes, prepByWeek.get(key) ?? 0)
+      item.minutes -= already
+      prepByWeek.set(key, (prepByWeek.get(key) ?? 0) - already)
+    }
     const items = [...wanted.values()].filter((i) => i.minutes > 0 && inWeek[0]!.date <= until(i.s))
       .sort((a, b) => a.s.priority - b.s.priority || until(a.s).localeCompare(until(b.s)) || Number(a.kind !== 'learn') - Number(b.kind !== 'learn'))
     const capacity = inWeek.reduce((sum, d) => sum + Math.max(0, d.left), 0)
     const total = items.reduce((sum, i) => sum + i.minutes, 0)
     const fit = total > capacity ? capacity / total : 1
+    // 시간이 모자라면 시험이 있는 과목을 먼저 지키되, 다른 과목의 몫도 30%는 남긴다.
+    const exam = (s: PlanSubject) => prepFrom.has(s.id)
+    const urgent = items.filter((i) => exam(i.s)).reduce((sum, i) => sum + i.minutes, 0)
+    const urgentFit = urgent && fit < 1 ? Math.max(fit, Math.min(1, (capacity * 0.7) / urgent)) : fit
+    const otherFit = total > urgent && fit < 1 ? Math.max(0, capacity - urgent * urgentFit) / (total - urgent) : fit
+    const fitOf = (s: PlanSubject) => (exam(s) ? urgentFit : otherFit)
 
     // 날마다 할 몫을 먼저 나눈다. 덜 찬 날부터, 같은 과목은 떨어뜨려서 고른다.
     const load = new Map(inWeek.map((d) => [d, 0]))
@@ -504,7 +589,7 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
     for (const item of items) {
       const possible = inWeek.filter((d) => d.date <= until(item.s) && d.room >= 5)
       const goal = item.kind === 'learn' ? weeklyGoal(item.s.minimumFrequency) ?? 0 : 0
-      const minutes = item.minutes * fit
+      const minutes = item.minutes * fitOf(item.s)
       const size = Math.min(possible.length, Math.max(item.days, Math.ceil(minutes / LONGEST), minutes / Math.max(goal, 1) >= SHORTEST ? goal : 0), Math.max(1, Math.floor(minutes / SHORTEST)))
       const chosen: Day[] = []
       while (chosen.length < size) {
@@ -525,12 +610,12 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
         const ref = [...stocks].find(([r, stock]) => subjectOf(r) === s && stock.need(0) !== null && !stock.empty() && answer.items.some((i) => i.kind === 'learn' && i.ref === r))?.[0]
         const piece = ref ? stocks.get(ref)!.next(SHORTEST, day.room, perUnit(ref)) : null
         if (ref && piece) { if (add(day, s, brief.materials.get(ref)!.title, piece, brief.materials.get(ref)!.id, true)) piece.take() }
-        else if (day.room >= SHORTEST) add(day, s, `${s.name} 복습`, { minutes: SHORTEST, scope: '앞에서 공부한 범위' }, undefined, true)
+        else if (day.room >= SHORTEST) add(day, s, `${s.name} 복습`, { minutes: SHORTEST, scope: REVIEW }, undefined, true)
       }
       for (const { item, target } of blocks.filter((b) => b.day === day)) {
         if (item.kind !== 'learn') {
           const minutes = Math.floor(Math.min(Math.max(target, SHORTEST), LONGEST, day.room) / 5) * 5
-          if (minutes >= 15) add(day, item.s, `${item.s.name} ${item.kind === 'review' ? '복습' : '실전 연습'}`, { minutes, scope: item.kind === 'review' ? '앞에서 공부한 범위' : '가지고 있는 자료로 시간을 재고 풀기' }, undefined, true)
+          if (minutes >= 15) add(day, item.s, `${item.s.name} ${item.kind === 'review' ? '복습' : '실전 연습'}`, { minutes, scope: item.kind === 'review' ? REVIEW : PRACTICE }, undefined, true)
           continue
         }
         const stock = stocks.get(item.ref)!
@@ -551,14 +636,15 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
       }
     }
     for (const item of items) if (item.kind === 'learn') {
-      const missed = (debt.get(item.ref) ?? 0) + item.minutes * (1 - fit)
+      const missed = (debt.get(item.ref) ?? 0) + item.minutes * (1 - fitOf(item.s))
       if (missed >= 5) carry.set(item.ref, missed)
     }
   }
 
-  // 반올림과 자투리로 남은 분량을 뒤쪽의 빈 시간에 이어 넣는다. AI가 고른 자료만, 마지막 조각 뒤에만 넣는다.
-  for (const [ref, stock] of stocks) {
-    if (!answer.items.some((i) => i.kind === 'learn' && i.ref === ref)) continue
+  // 반올림과 자투리로 남은 분량을 뒤쪽의 빈 시간에 이어 넣는다. 마지막 조각 뒤에만 넣는다.
+  // AI가 빠뜨린 자료도 하루 한도 안의 빈 시간에만 넣는다. 들어가지 않으면 부족하다고 알린다.
+  const byDeadline = [...stocks].sort(([a], [b]) => until(subjectOf(a)).localeCompare(until(subjectOf(b))) || subjectOf(a).priority - subjectOf(b).priority)
+  for (const [ref, stock] of byDeadline) {
     const m = brief.materials.get(ref)!
     if (stock.need(0) === null) continue
     const s = subjectOf(ref)
@@ -582,7 +668,7 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
       let missing = Math.min(goal - (goal === 7 ? 0 : before), possible.length) - possible.filter((d) => d.used.has(s.id)).length
       for (const day of possible.filter((d) => !d.used.has(s.id)).sort((a, b) => b.room - a.room || a.date.localeCompare(b.date))) {
         if (missing <= 0) break
-        if (day.room >= SHORTEST && add(day, s, `${s.name} 복습`, { minutes: Math.min(30, Math.floor(day.room / 5) * 5), scope: '앞에서 공부한 범위' }, undefined, true)) missing--
+        if (day.room >= SHORTEST && add(day, s, `${s.name} 복습`, { minutes: Math.min(30, Math.floor(day.room / 5) * 5), scope: REVIEW }, undefined, true)) missing--
       }
       if (missing > 0) {
         low.set(s.id, (low.get(s.id) ?? 0) + 1)
@@ -591,12 +677,22 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
     }
   }
 
+  const goals = [...brief.subjects.values()].map((s): PlanGoal => {
+    const end = until(s)
+    const shortMinutes = Math.round([...stocks].filter(([ref]) => subjectOf(ref) === s).reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0))
+    const from = prepFrom.get(s.id)
+    return {
+      subjectId: s.id, examDate: s.examDate, until: end, shortMinutes,
+      extraPerDay: shortMinutes ? up5(shortMinutes / Math.max(1, days.filter((d) => d.date <= end).length)) : 0,
+      prepMinutes: from ? entries.filter((e) => e.subjectId === s.id && !e.materialId && e.date >= from).reduce((sum, e) => sum + e.plannedMinutes, 0) : null,
+    }
+  })
   const plan: PlanPreview = {
     entries: entries.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
     summary: answer.summary, reasons: answer.reasons, dropped: answer.dropped,
     leftovers: [...stocks].flatMap(([ref, stock]) => { const amount = stock.left(); return amount ? [{ materialId: brief.materials.get(ref)!.id, amount }] : [] }),
     lowFrequency: [...low].map(([subjectId, count]) => ({ subjectId, weeks: count })),
-    shortProblemDays: problems.short, noCodingSubject: problems.missing,
+    shortProblemDays: problems.short, noCodingSubject: problems.missing, goals, heavy: heavyOf(data, options, entries),
   }
   return { plan, missing: missed, remaining: [...stocks].reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0) }
 }

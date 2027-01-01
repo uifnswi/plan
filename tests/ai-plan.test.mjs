@@ -92,6 +92,49 @@ test('the minimum frequency gets its place before the days fill up', () => {
   assert.deepEqual(of(plan, ids.lecture).map((e) => e.sectionId), Array.from({ length: 15 }, (_, i) => `v${i + 10}`))
 })
 
+const prepOf = (plan, id, from) => plan.entries.filter((e) => e.subjectId === id && !e.materialId && e.date >= from)
+
+test('review and practice before an exam are kept even when the AI leaves them out', () => {
+  const data = sample()
+  const brief = buildBrief(data, options)
+  // 이 답은 시험 직전 세 구간에 한능검을 넣지 않았다.
+  const plan = schedule(data, options, brief, readAnswer(gemmaAnswer, brief))
+  const goal = plan.goals.find((g) => g.subjectId === ids.history)
+  assert.deepEqual([goal.until, goal.shortMinutes], ['2027-02-12', 0])
+  assert.ok(goal.prepMinutes >= 600)
+  const last = prepOf(plan, ids.history, '2027-02-08')
+  assert.deepEqual([...new Set(last.map((e) => e.date))], ['08', '09', '10', '11', '12'].map((d) => `2027-02-${d}`))
+  assert.ok(last.some((e) => /실전 연습/.test(e.title)) && last.some((e) => /복습/.test(e.title)))
+  assert.ok(plan.goals.filter((g) => !g.examDate).every((g) => g.prepMinutes === null))
+})
+
+test('a goal that cannot be reached says how much time and work is missing', () => {
+  const data = sample()
+  const { o, plan } = make(data, { dailyMinutes: 120 })
+  assert.equal(checkPlan(data, o, plan.entries), null)
+  const goal = plan.goals.find((g) => g.subjectId === ids.history)
+  assert.ok(goal.shortMinutes > 0 && goal.extraPerDay > 0 && goal.prepMinutes > 0, 'the exam keeps its review although the book is not finished')
+  assert.ok(plan.leftovers.some((l) => l.materialId === ids.book))
+  for (const g of plan.goals) assert.equal(g.shortMinutes > 0, plan.leftovers.some((l) => data.materials.find((m) => m.id === l.materialId).subjectId === g.subjectId))
+})
+
+test('a material the AI forgot goes only into free time', () => {
+  const data = sample()
+  const brief = buildBrief(data, options)
+  const items = gemmaAnswer.items.filter((i) => i.r !== 'M4')
+  const plan = schedule(data, options, brief, readAnswer({ ...gemmaAnswer, items }, brief))
+  assert.ok(of(plan, ids.practice).length > 0)
+  assert.equal(checkPlan(data, options, plan.entries), null)
+})
+
+test('a plan far above the real study record is pointed out', () => {
+  const data = sample()
+  assert.equal(make(data).plan.heavy, null, 'two days are not enough to judge')
+  for (let n = 1; n <= 6; n++) data.tasks.push({ ...data.tasks[0], materialId: null, date: addDays('2026-12-20', n), doneOn: addDays('2026-12-20', n) })
+  const { heavy } = make(data).plan
+  assert.ok(heavy.actualMinutes < 70 && heavy.plannedMinutes > heavy.actualMinutes * 1.5)
+})
+
 test('review or practice written with a material is read as its subject', () => {
   const brief = buildBrief(sample(), options)
   const read = answer(brief, { items: [{ p: 1, r: 'M3', k: 'practice', m: 60, d: 2 }, { p: 1, r: 'M99', k: 'practice', m: 60, d: 2 }] })

@@ -381,4 +381,8 @@ export interface AiPlan {
   shortProblemDays: number
   /** 하루 목표는 있는데 문제를 넣을 과목을 정하지 않았다. */
   noCodingSubject: boolean
+  /** 과목마다 목표일(시험 전날 또는 계획의 마지막 날)까지 끝낼 수 있는지 서버가 잰 값 */
+  goals: { subjectId: SubjectId; examDate: string | null; until: string; shortMinutes: number; extraPerDay: number; prepMinutes: number | null }[]
+  /** 최근 4주에 실제로 공부한 하루 평균보다 계획이 훨씬 많을 때만 있다. */
+  heavy: { actualMinutes: number; plannedMinutes: number } | null
 }

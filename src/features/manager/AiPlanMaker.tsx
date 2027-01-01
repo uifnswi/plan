@@ -80,8 +80,11 @@ function AiPlanReview({ plan, request, subjects, onClose }: { plan: AiPlan; requ
   const weeks = new Map<string, NewTask[]>()
   for (const entry of plan.entries) weeks.set(weekStart(entry.date), [...weeks.get(weekStart(entry.date)) ?? [], entry])
   const total = (entries: NewTask[]) => entries.reduce((sum, e) => sum + e.plannedMinutes, 0)
+  const leftOf = (subjectId: string) => plan.leftovers.flatMap((l) => { const m = materials.find((x) => x.id === l.materialId); return m?.subjectId === subjectId ? [`${m.title} ${l.amount}`] : [] }).join(', ')
+  const exams = plan.goals.filter((g) => g.examDate && (g.prepMinutes !== null || !g.shortMinutes))
   const warnings = [
-    ...plan.leftovers.map((l) => `${materials.find((m) => m.id === l.materialId)?.title ?? '자료'}: 기간 안에 넣지 못한 분량이 ${l.amount} 있어요.`),
+    ...plan.goals.filter((g) => g.shortMinutes > 0).map((g) => `${nameOf(g.subjectId)}: ${shortDate(g.until)}까지 모두 끝내려면 약 ${duration(g.shortMinutes)}이 부족해요. 남는 분량: ${leftOf(g.subjectId)}. 공부하는 날마다 약 ${duration(g.extraPerDay)}씩 늘리거나, 목표에 꼭 필요한 부분부터 공부해 주세요.`),
+    ...(plan.heavy ? [`최근 4주에는 공부한 날 평균 ${duration(plan.heavy.actualMinutes)}을 공부했는데, 이 계획은 하루 평균 ${duration(plan.heavy.plannedMinutes)}이에요. 지키기 어려우면 하루 공부 시간 한도를 줄여 다시 만들어 주세요.`] : []),
     ...plan.lowFrequency.map((l) => `${nameOf(l.subjectId)}: 시간이 모자라 ${l.weeks}주는 최소 학습 빈도를 채우지 못해요.`),
     ...(plan.shortProblemDays ? [`코딩테스트: ${plan.shortProblemDays}일은 하루 목표 문제를 다 넣지 못했어요.`] : []),
     ...(plan.noCodingSubject ? ['코딩테스트 하루 목표는 넣지 못했어요. 자료의 코딩테스트에서 학습 설정을 먼저 저장해 주세요.'] : []),
@@ -97,6 +100,20 @@ function AiPlanReview({ plan, request, subjects, onClose }: { plan: AiPlan; requ
           <p className="text-caption text-muted">AI가 쓴 설명이에요. 틀릴 수 있으니 아래 일정을 확인해 주세요.</p>
           {plan.summary && <p className="mt-2">{plan.summary}</p>}
           {plan.reasons.length > 0 && <ul className="mt-2 space-y-1">{plan.reasons.map((r, i) => <li key={i}><b className="font-semibold">{nameOf(r.subjectId)}</b> {r.text}</li>)}</ul>}
+        </div>
+      )}
+      {exams.length > 0 && (
+        <div className="mt-5">
+          <h4 className="font-semibold">시험 준비</h4>
+          <ul className="mt-1 space-y-1">
+            {exams.map((g) => (
+              <li key={g.subjectId}>
+                <b className="font-semibold">{nameOf(g.subjectId)}</b> {shortDate(g.examDate!)} 시험. {g.shortMinutes ? '시험 전에 다 끝내지 못하는 분량이 있어요.' : '남은 분량을 시험 전에 모두 넣었어요.'}
+                {g.prepMinutes !== null && (g.prepMinutes ? ` 시험 직전 복습과 실전 연습은 ${duration(g.prepMinutes)}이에요.` : ' 빈 시간이 없어 시험 직전 복습을 넣지 못했어요.')}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-caption text-muted">걸리는 시간은 공부 기록과 영상 길이로 재고, 없으면 AI가 어림한 값이에요. 합격이나 점수를 보장하지 않아요.</p>
         </div>
       )}
       {warnings.length > 0 && <ul className="mt-5 space-y-1 rounded-xl bg-butter px-4 py-3">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}

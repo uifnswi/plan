@@ -124,7 +124,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | TypeList | 유형마다 이름, 성공률 막대, 푼 횟수. 막대는 코딩테스트 과목 색 하나만 쓴다(`src/features/coding`) |
 | SolvedConnection | solved.ac 연결 상태, 티어, 마지막 동기화 시각, 동기화 버튼. 연결 창은 불러오는 것과 쓰는 곳을 먼저 보여 준다. solved.ac 로고와 티어 색은 쓰지 않는다(`src/features/coding`) |
 | PdfSearchBar | PDF 도구 모음 아래의 검색 줄. 찾는 말, 결과 순서와 개수, 이전·다음, 닫기(`src/features/library`) |
-| AiPlanMaker | AI 계획의 조건, 보내는 정보, 오늘 쓴 무료 사용량과 미리보기. AI가 쓴 글은 AI가 썼다고 밝히고, 넣지 못한 분량은 butter로 알린다. 주마다 접고 첫 주만 펼친다(`src/features/manager`) |
+| AiPlanMaker | AI 계획의 조건, 보내는 정보, 오늘 쓴 무료 사용량과 미리보기. AI가 쓴 글은 AI가 썼다고 밝히고, 넣지 못한 분량과 부족한 시간은 butter로 알린다. 시험마다 시험 전에 끝나는지와 직전 복습 시간을 보여 준다. 주마다 접고 첫 주만 펼친다(`src/features/manager`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |
