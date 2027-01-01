@@ -3,8 +3,9 @@ import { useState } from 'react'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { SubjectShape } from '@/components/SubjectShape'
-import { useArchiveSubject, useSubjects, useToday } from '@/data/hooks'
+import { useArchiveSubject, useSubjects, useToday, useWeeklyFrequency } from '@/data/hooks'
 import type { Subject } from '@/data/types'
+import { StudyWeek, frequencyText } from '@/features/goals/StudyWeek'
 import { SubjectEditor, priorityLabel } from '@/features/goals/SubjectEditor'
 import { dDay, shortDate } from '@/lib/date'
 import { notify } from '@/lib/notify'
@@ -13,6 +14,7 @@ export function GoalsPage() {
   const { subjects, archived } = useSubjects()
   const archive = useArchiveSubject()
   const today = useToday()
+  const frequency = useWeeklyFrequency()
   const [editing, setEditing] = useState<Subject | 'new' | null>(null)
   const sorted = [...subjects].sort((a, b) => a.priority - b.priority)
 
@@ -29,7 +31,9 @@ export function GoalsPage() {
         </div>
       )}
       <ul className="mt-8 border-t border-ink md:mt-12">
-        {sorted.map((s) => (
+        {sorted.map((s) => {
+          const week = frequency.find((f) => f.subjectId === s.id)
+          return (
           <li key={s.id} className="grid gap-x-10 gap-y-5 border-b border-line py-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] lg:items-center">
             <div className="flex items-center gap-5">
               <SubjectShape shape={s.shape} color={s.color} fill={s.progress} size={92} stroke={1.75} className="max-md:size-18" />
@@ -45,12 +49,14 @@ export function GoalsPage() {
                 <dd className="mt-0.5 font-medium">{s.examDate ? <>{shortDate(s.examDate)}<span className="block">{dDay(today, s.examDate)}</span></> : '아직 없음'}</dd>
               </div>
               <div><dt className="text-caption text-muted">우선순위</dt><dd className="mt-0.5 font-medium">{priorityLabel[s.priority]}</dd></div>
-              <div><dt className="text-caption text-muted">최소 빈도</dt><dd className="mt-0.5 font-medium">{s.minimumFrequency}</dd></div>
+              <div><dt className="text-caption text-muted">최소 빈도</dt><dd className="mt-0.5 font-medium">{week ? frequencyText(s, week) : s.minimumFrequency}</dd></div>
+              {week && <div className="col-span-3"><dt className="text-caption text-muted">이번 주에 공부한 날</dt><dd className="mt-2"><StudyWeek subject={s} week={week} /></dd></div>}
               {s.note && <div className="col-span-3"><dt className="text-caption text-muted">추가 요구사항</dt><dd className="mt-0.5">{s.note}</dd></div>}
             </dl>
             <Button variant="outline" aria-label={`${s.name} 목표 수정`} onClick={() => setEditing(s)} className="justify-self-start">수정</Button>
           </li>
-        ))}
+          )
+        })}
       </ul>
       {archived.length > 0 && (
         <section aria-labelledby="archived" className="mt-20">

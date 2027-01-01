@@ -120,6 +120,13 @@ export function useReport(range: ReportRange) {
   return useSuspenseQuery(read(['report', project.id, range], () => repository.getReport(project.id, range))).data
 }
 
+/** 이번 주의 최소 학습 빈도. 화면을 막지 않고, 읽는 동안이나 읽지 못하면 빈 목록이다. 공부 기록이 바뀌면 리포트와 함께 새로 읽는다. */
+export function useWeeklyFrequency() {
+  const project = useActiveProject()
+  const today = useToday()
+  return useQuery(read(['report', project.id, 'frequency', today], () => repository.getWeeklyFrequency(project.id))).data ?? []
+}
+
 /** 모든 프로젝트에서 파일을 올린 자료 */
 export function useFileMaterials() {
   const projects = useProjects()
@@ -240,7 +247,7 @@ export function useSaveSubject() {
   return useSave(
     (v: { id?: string; input: NewSubject }) =>
       v.id ? repository.updateSubject(v.id, v.input) : repository.createSubject(project.id, v.input),
-    ['subjects'],
+    ['subjects', 'report'],
   )
 }
 export const useArchiveSubject = () =>

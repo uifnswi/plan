@@ -1,6 +1,7 @@
 import { addDays, weekdayOf } from '@/lib/date'
 import { NotConnectedError, type AuthRepository, type PlannerRepository } from '../repository'
 import type { ViewingPlace } from '../places'
+import { studiedDays, weekOf } from '../frequency'
 import { markSections } from '../progress'
 import type { FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
@@ -159,6 +160,11 @@ export const mockRepository: PlannerRepository = {
   },
 
   getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest, [], keptOf(projectId))),
+
+  getWeeklyFrequency: (projectId) => {
+    const studied = studiedDays(tasksOf(projectId), [], keptOf(projectId))
+    return reply(openSubjects(projectId).map((s) => weekOf(s, studied.get(s.id), seed.TODAY, isRest)))
+  },
 
   getExportSource: () => reply({
     currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,

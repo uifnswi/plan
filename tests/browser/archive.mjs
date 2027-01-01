@@ -28,11 +28,23 @@ try {
     await task.first().waitFor()
     const studied = await page.getByText(/중 .* 공부했어요$/).textContent()
 
-    // 과목 보관
+    // 이번 주의 최소 학습 빈도. 일요일은 쉬는 날이라 매일 목표에서 빠진다.
     await go('/goals')
+    const goal = (name) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
+    await goal('토익').getByText('매일, 주 6회 중 4회 달성', { exact: true }).waitFor()
+    await goal('NCS').getByText('주 3회 중 1회 달성', { exact: true }).waitFor()
+    assert.equal(await goal('NCS').getByRole('listitem', { name: /공부함$/ }).count(), 1)
+    await go('/')
+    await page.getByRole('checkbox', { name: /^NCS / }).click()
+    await go('/goals')
+    await goal('NCS').getByText('주 3회 중 2회 달성', { exact: true }).waitFor()
+    await shot('frequency')
+
+    // 과목 보관
     await button('토익 목표 수정').click()
     await button('과목 보관하기').click()
     await page.getByRole('heading', { name: '보관한 과목' }).waitFor()
+    assert.equal(await goal('토익').getByText(/회 달성/).count(), 0, 'an archived subject is not checked')
     await shot('goals')
     await go('/')
     assert.equal(await task.count(), 0, 'an archived subject leaves the list for today')
@@ -91,6 +103,10 @@ try {
     assert.equal(await task.count(), 0)
     assert.equal(await page.getByText(/밀림$/).count(), 0)
     await shot('project-today')
+    await go('/goals')
+    await goal('한능검').waitFor()
+    await page.waitForTimeout(200)
+    assert.equal(await page.getByText(/회 달성/).count(), 0, 'an archived project is not checked')
     await go('/calendar')
     assert.ok(await button('일정 추가').isDisabled())
 
