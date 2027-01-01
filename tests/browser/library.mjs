@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { build, preview } from 'vite'
@@ -151,7 +151,55 @@ const fakeYouTube = async (context) => {
     window.onYouTubeIframeAPIReady()` }))
 }
 
+const received = async (page, button) => {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+  return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
+}
+
 const cases = {
+  async exports() {
+    const sessions = [{ id: 'session', taskId: 'task', kind: 'study', startedAt: `${now}T01:00:00Z`, endedAt: `${now}T01:20:00Z`, creditedSeconds: null }]
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
+      const { context, page, state } = await open({ viewport, ...file('한국사 원본.pdf', plain), tasks: [{ ...taskRow, studiedSeconds: 1200 }] })
+      await context.route(/rest\/v1\/study_sessions/, (route) => route.request().method() === 'GET' && !route.request().url().includes('kind=eq') && !route.request().url().includes('ended_at=is.null')
+        ? route.fulfill({ json: sessions, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback())
+      await page.goto(`${origin}/settings`)
+      const json = await received(page, page.getByRole('button', { name: '전체 데이터 JSON 내보내기' }))
+      assert.match(json.name, /^학습플래너_학습데이터_\d{4}-\d\d-\d\d\.json$/)
+      const text = json.data.toString()
+      const data = JSON.parse(text)
+      assert.equal(data.tasks.length, 1)
+      assert.equal(data.timerSessions.length, 1)
+      assert.equal(data.materials[0].content.name, '한국사 원본.pdf')
+      for (const secret of [session.access_token, user.email, uid, 'refresh_token', 'browser-fixture']) assert.ok(!text.includes(secret), `the export must not contain ${secret}`)
+      const schedule = await received(page, page.getByRole('button', { name: '일정 CSV 내보내기' }))
+      assert.ok(schedule.data.toString().startsWith('\uFEFF종류,날짜'))
+      const study = await received(page, page.getByRole('button', { name: '공부 기록 CSV 내보내기' }))
+      assert.match(study.data.toString(), /타이머,.*,1200,파일 검증,한국사,한국사 공부/)
+      const original = page.getByRole('button', { name: '한국사 기본서 원본 내려받기' })
+      const pdfFile = await received(page, original)
+      assert.equal(pdfFile.name, '한국사 원본.pdf')
+      assert.ok(pdfFile.data.equals(plain))
+      await original.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await page.locator('#backup').evaluate((el) => el.scrollIntoView())
+      await shot(page, `export-${viewport.width}`)
+      state.downloadStatus = 404
+      await original.click()
+      await page.getByText('서버에 파일이 없어요').waitFor()
+      state.downloadStatus = 0
+      await page.goto(`${origin}/library`)
+      await page.getByRole('button', { name: /^한국사 기본서, / }).click()
+      assert.ok((await received(page, original)).data.equals(plain))
+      await shot(page, `export-detail-${viewport.width}`)
+      // 하나라도 읽지 못하면 빠진 데이터로 파일을 만들지 않는다.
+      await context.route(/rest\/v1\/baekjoon_problems/, (route) => route.fulfill({ status: 500, json: { message: 'x' }, headers: { 'Access-Control-Allow-Origin': '*' } }))
+      await page.goto(`${origin}/settings`)
+      await page.getByRole('button', { name: '전체 데이터 JSON 내보내기' }).click()
+      await page.getByText('데이터를 모두 읽지 못해').waitFor()
+      await context.close()
+    }
+  },
   async pushTime() {
     for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
       const { context, page } = await open({ viewport })

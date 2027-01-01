@@ -60,6 +60,7 @@ export const httpRepository: PlannerRepository = {
   recordPdfPages: (m, pages) => send('PATCH', `/materials/${id(m.id)}/file`, { pages }),
   getMaterialFile: (m) => requestFile(`/materials/${id(m.id)}/file`),
   getStorageUsage: async () => null,
+  getExportSource: () => request('/export'),
 
   getReport: (p, range) => request(`/projects/${id(p)}/report${query({ range })}`),
 

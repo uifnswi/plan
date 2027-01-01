@@ -7,6 +7,7 @@ import type { Material, Subject } from '@/data/types'
 import { viewableOf } from './content'
 import { Contents, ProgressForm } from './MaterialProgress'
 import { OldProgress } from './OldProgress'
+import { OriginalFile } from './OriginalFile'
 import { PageFix } from './PageFix'
 import { usePdfPages } from './usePdfPages'
 
@@ -27,6 +28,7 @@ export function MaterialDetail({ material: m, subject, onEdit }: { material: Mat
             ? <ButtonLink to={readerPath(m.id)}>{view.kind === 'youtube' ? <Play size={17} fill="currentColor" /> : <BookOpen size={18} />}{openLabel[view.kind]}</ButtonLink>
             : <Button onClick={onEdit}><Paperclip size={18} />PDF나 링크 연결하기</Button>}
           <Button variant="outline" aria-label={`${m.title} 수정`} onClick={onEdit}>수정</Button>
+          <OriginalFile material={m} label="원본 내려받기" />
         </div>
         {m.content?.type === 'file' && m.content.local && <p className="mt-3 text-caption text-muted">파일은 넣은 기기에만 있어요. 진도는 모든 기기에서 이어져요.</p>}
         {!view && <p className="mt-3 text-caption text-muted">PDF, 이미지, 유튜브나 강의 주소를 연결하면 여기서 열어 볼 수 있어요.</p>}

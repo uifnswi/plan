@@ -1,4 +1,5 @@
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
+import type { ExportSession } from './exportData'
 import { buildReport } from './report'
 import { clearCachedFiles } from './localFiles'
 import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
@@ -182,6 +183,25 @@ export const supabaseRepository: PlannerRepository = {
     ])
     return buildReport(range, today(), tasks, subjects,
       (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions)
+  },
+  async getExportSource() {
+    const [projects, subjects, tasks, fixedEvents, materials, problems, sessions, settings, current] = await Promise.all([
+      supabaseRepository.listProjects(),
+      page<Omit<Subject, 'progress'>>((from, to) => db().from('subjects').select(subjectFields).order('id').range(from, to)),
+      page((from, to) => db().from('study_tasks').select(taskFields).order('date').order('startTime').order('id').range(from, to)),
+      supabaseRepository.listFixedEvents('0001-01-01', '9999-12-31'),
+      page<Omit<Material, 'completedByTask'>>((from, to) => db().from('materials').select(materialFields).order('id').range(from, to)),
+      page<BaekjoonProblem & { projectId: string }>((from, to) => db().from('baekjoon_problems').select('projectId,number,title,difficulty,category,url,solvedOn')
+        .order('projectId').order('number').range(from, to)),
+      page<ExportSession>((from, to) => db().from('study_sessions')
+        .select('id,taskId:task_id,kind,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds').order('started_at').order('id').range(from, to)),
+      supabaseRepository.getSettings(),
+      db().from('planner_settings').select('current_project').maybeSingle(),
+    ])
+    return {
+      currentProjectId: result(current)?.current_project ?? null,
+      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, sessions, settings,
+    }
   },
   async getSettings() {
     return result(await db().from('planner_settings').select(settingsFields).maybeSingle()) ?? defaults

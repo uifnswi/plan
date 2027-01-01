@@ -1,3 +1,4 @@
+import type { ExportSource } from './exportData'
 import type { StorageUsage } from './fileRules'
 import type {
   Account, AiConnection, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
@@ -62,6 +63,8 @@ export interface PlannerRepository {
   getStorageUsage(): Promise<StorageUsage | null>
 
   getReport(projectId: string, range: ReportRange): Promise<Report>
+  /** 내보낼 데이터. 모든 프로젝트를 읽고, 계정과 인증 정보는 넣지 않는다. */
+  getExportSource(): Promise<ExportSource>
 
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>): Promise<Settings>

@@ -59,6 +59,15 @@ export function useReport(range: ReportRange) {
   return useSuspenseQuery(read(['report', project.id, range], () => repository.getReport(project.id, range))).data
 }
 
+/** 모든 프로젝트에서 파일을 올린 자료 */
+export function useFileMaterials() {
+  const projects = useProjects()
+  return useQuery(read(['file-materials', projects.map((p) => p.id)], async () => {
+    const lists = await Promise.all(projects.map(async (p) => (await repository.listMaterials(p.id)).map((material) => ({ material, project: p.name }))))
+    return lists.flat().filter(({ material }) => material.content?.type === 'file')
+  }))
+}
+
 /** 저장한 뒤 관련된 화면을 새로 읽는다. */
 function useSave<V, R>(save: (v: V) => Promise<R>, stale: string[], failure = '저장하지 못했어요. 다시 시도해 주세요.') {
   const client = useQueryClient()

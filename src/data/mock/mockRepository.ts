@@ -131,6 +131,11 @@ export const mockRepository: PlannerRepository = {
 
   getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest)),
 
+  getExportSource: () => reply({
+    currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,
+    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], settings: db.settings,
+  }),
+
   getSettings: () => reply(db.settings),
   updateSettings: (patch) => reply(Object.assign(db.settings, patch)),
 
