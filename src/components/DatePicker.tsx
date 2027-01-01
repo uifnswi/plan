@@ -96,8 +96,8 @@ function Calendar({ value, min = '', max = '9999', period, clearable, onPick }: 
                 <button
                   type="button" role="gridcell" aria-label={fullDate(d)} aria-selected={d === value} aria-current={d === today ? 'date' : undefined}
                   disabled={d < min || d > max} tabIndex={d === cursor ? 0 : -1} data-autofocus={d === cursor || undefined} onClick={() => onPick(d)}
-                  className={`mx-auto grid size-10 place-items-center rounded-full outline-offset-[-2.5px] transition-colors disabled:text-ink/30 ${
-                    d === value ? 'bg-ink font-semibold text-paper outline-offset-2'
+                  className={`mx-auto grid size-10 place-items-center rounded-full transition-colors disabled:text-ink/30 ${
+                    d === value ? 'bg-ink font-semibold text-paper'
                       : `enabled:hover:bg-line ${d.startsWith(month) ? 'font-medium' : 'text-muted'} ${d === today ? 'border border-ink' : ''}`}`}
                 >{Number(d.slice(8))}</button>
                 </div>

@@ -1,8 +1,8 @@
 const moves = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'])
 
 /**
- * 키보드로 초점을 옮기기 전까지 <html data-pointer>를 둔다. 이때는 초점 테두리를 그리지 않는다.
- * :focus-visible만으로는 누른 입력창과 창이 열리며 초점을 받은 칸에도 테두리가 생긴다.
+ * 키보드로 초점을 옮기기 전까지 <html data-pointer>를 둔다. 이때는 초점을 칠하지 않는다.
+ * :focus-visible만으로는 누른 입력창과 창이 열리며 초점을 받은 칸도 칠해진다.
  */
 export function trackInputMode() {
   const root = document.documentElement

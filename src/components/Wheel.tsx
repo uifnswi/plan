@@ -115,7 +115,7 @@ export function Wheel({ label, options, value, text, onPick, loop = false, focus
       ref={box} role="spinbutton" tabIndex={0} aria-label={label} aria-valuenow={value} aria-valuetext={text(value)}
       aria-valuemin={Math.min(...options)} aria-valuemax={Math.max(...options)} data-autofocus={focus || undefined}
       onScroll={onScroll} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-      className="wheel peer relative h-[220px] cursor-grab snap-y snap-mandatory overflow-y-auto overscroll-contain py-[88px] text-center outline-none select-none active:cursor-grabbing"
+      className="wheel relative h-[220px] cursor-grab snap-y snap-mandatory overflow-y-auto overscroll-contain py-[88px] text-center select-none active:cursor-grabbing"
     >
       {rows.map((n, i) => {
         const far = Math.abs(i - at)
@@ -128,8 +128,8 @@ export function Wheel({ label, options, value, text, onPick, loop = false, focus
         )
       })}
     </div>
-    {/* 휠은 위아래가 흐려지므로 초점 테두리는 가운데 줄에 따로 그린다. */}
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 h-12 -translate-y-1/2 rounded-xl outline-ink peer-focus-visible:outline-[2.5px]" />
+    {/* 키보드로 옮겨 오면 이 줄을 칠한다(index.css). */}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 h-12 -translate-y-1/2 rounded-xl" />
     </div>
   )
 }

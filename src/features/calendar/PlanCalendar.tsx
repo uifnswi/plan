@@ -137,7 +137,7 @@ export function PlanCalendar(p: Props) {
         if (!resized) revert()
       }}
       eventContent={content}
-      eventClass="cursor-pointer text-ink focus-visible:outline-2"
+      eventClass="cursor-pointer text-ink"
       blockEventClass={({ event, view }) => {
         const task = event.extendedProps.task as StudyTask | undefined
         const fill = !task || task.done ? 'bg-(--fc-event-color)' : 'bg-[color-mix(in_srgb,var(--fc-event-color)_42%,var(--color-paper))]'
