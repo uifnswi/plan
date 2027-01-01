@@ -10,7 +10,7 @@ import type { EventChange, EventTarget, TaskChange, TaskTarget } from './repeats
 import type { UploadOptions } from './repository'
 import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
-  AiPlanRequest, AiPlanStatus, CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, SolvedSync, StudyTask, Subject,
+  AiPlanReason, AiPlanRequest, AiPlanStatus, CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, SolvedSync, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
@@ -545,6 +545,46 @@ export function useSaveAiPlan() {
   return useMutation({
     mutationFn: (v: { request: AiPlanRequest; entries: NewTask[] }) => repository.saveAiPlan(project.id, v.request, v.entries),
     onSuccess: () => Promise.all(['tasks', 'report', 'subjects', 'plan-history'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
+  })
+}
+
+/** 대화는 기기에 저장하지 않고 서버에서만 읽는다. 화면을 막지 않는다. */
+export function useChats() {
+  const project = useActiveProject()
+  return useQuery(read(['ai-chats', project.id], () => repository.listChats(project.id)))
+}
+export const useChatMessages = (chatId: string | null) =>
+  useQuery({ ...read(['ai-chat', chatId], () => repository.listChatMessages(chatId!)), enabled: chatId !== null })
+export function useSendChat() {
+  const project = useActiveProject()
+  const today = useToday()
+  const client = useQueryClient()
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (v: { text: string; chatId: string | null }) => repository.sendChat(project.id, { ...v, today }),
+    onSuccess: async ({ used, reason }) => {
+      if (used !== undefined) client.setQueryData<AiPlanStatus>(aiPlanStatus.queryKey, { reason: null, used })
+      // 새 변경안이 다른 대화의 승인 전 변경안을 닫을 수 있어 모두 다시 읽는다.
+      if (!reason) await Promise.all(['ai-chats', 'ai-chat'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+    },
+  })
+}
+export const useDeleteChat = () => useSave((chatId: string) => repository.deleteChat(chatId), ['ai-chats'], '대화를 지우지 못했어요. 다시 시도해 주세요.')
+const planChangeStale = ['tasks', 'report', 'subjects', 'settings', 'project', 'projects', 'baekjoon', 'plan-history', 'ai-chat']
+/** 변경안의 승인, 취소, 다시 계산, 되돌리기. 실패해도 일정은 그대로다. */
+export function usePlanChange() {
+  const today = useToday()
+  const client = useQueryClient()
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async (v: { do: 'apply' | 'dismiss' | 'recalculate' | 'undo'; id: string }): Promise<{ reason: AiPlanReason | null }> => {
+      if (v.do === 'apply') return repository.applyPlanChange(v.id, today)
+      if (v.do === 'recalculate') return repository.recalculatePlanChange(v.id, today)
+      if (v.do === 'undo') return repository.undoPlanChange(v.id)
+      await repository.dismissPlanChange(v.id)
+      return { reason: null }
+    },
+    onSuccess: ({ reason }) => { if (!reason) return Promise.all(planChangeStale.map((key) => client.invalidateQueries({ queryKey: [key] }))) },
   })
 }
 

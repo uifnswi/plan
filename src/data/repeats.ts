@@ -31,7 +31,7 @@ export interface RepeatGuards {
 /** 미리보기 직전에 새로 읽은 것 */
 export interface RepeatSource {
   today: string
-  project: Pick<Project, 'startDate' | 'endDate' | 'availableMinutes'>
+  project: Pick<Project, 'startDate' | 'endDate' | 'availableMinutes' | 'dayLimits'>
   settings: Pick<Settings, 'restWeekdays' | 'restDates'>
   subjects: Pick<Subject, 'id' | 'examDate' | 'archivedAt'>[]
   tasks: StudyTask[]
@@ -116,7 +116,7 @@ function occupied({ tasks, fixedEvents, subjects }: RepeatSource, skip: Set<stri
     ...fixedEvents.filter((e) => !skip.has(e.id)).map((e) => stay(e, eventSlot(e))),
   ]
 }
-const capacityOf = ({ project }: RepeatSource) => (date: string) => Math.min(1440, project.availableMinutes?.[weekdayOf(date)] ?? 1440)
+const capacityOf = ({ project }: RepeatSource) => (date: string) => Math.min(1440, project.availableMinutes?.[weekdayOf(date)] ?? 1440, project.dayLimits?.[date] ?? 1440)
 /** 날짜만으로 정해지는 규칙. before가 없으면 새로 만드는 일정이다. */
 function dayProblem({ project, settings, subjects, today }: RepeatSource, subjectId: string, after: Slot, before: Slot | null, newSubject = false): RepeatReason | null {
   const moved = before?.date !== after.date

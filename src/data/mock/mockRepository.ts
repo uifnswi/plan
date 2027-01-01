@@ -327,6 +327,15 @@ export const mockRepository: PlannerRepository = {
   getAiPlanStatus: () => reply({ reason: 'no_server', used: 0 }),
   createAiPlan: () => reply({ reason: 'no_server' }),
   saveAiPlan: () => reply({ reason: 'no_server' }),
+  // 대화도 실제 서버에만 있다.
+  listChats: () => reply([]),
+  listChatMessages: () => reply([]),
+  deleteChat: async () => {},
+  sendChat: () => reply({ reason: 'no_server' }),
+  applyPlanChange: () => reply({ reason: 'no_server' }),
+  dismissPlanChange: async () => {},
+  recalculatePlanChange: () => reply({ reason: 'no_server' }),
+  undoPlanChange: () => reply({ reason: 'no_server' }),
 }
 
 const noServer = () => Promise.reject(new NotConnectedError('로그인 서버가 없음'))

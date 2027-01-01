@@ -11,6 +11,8 @@ export interface Project {
   /** completed는 끝내고 보관한 프로젝트. 새 일정, 자동 재조정, 알림에서 빠진다. */
   status: 'active' | 'completed'
   availableMinutes?: number[] | null
+  /** 날짜마다 따로 정한 하루 한도(분). AI 매니저에서 승인하면 생긴다. */
+  dayLimits?: Record<string, number>
   autoReplan?: boolean
   dailyProblemMinimum?: number
 }
@@ -268,8 +270,8 @@ export interface ArchivePeriod {
   endedAt: string | null
   recordedAt: string
 }
-/** 자동 재조정이 옮기기 전의 날짜와 시각 */
-export interface PlanMove { id: string; date: string; time: string }
+/** 자동 재조정이나 승인한 변경이 옮기기 전의 날짜와 시각. minutes는 계획 시간도 바꿨을 때를 위한 옮기기 전의 값 */
+export interface PlanMove { id: string; date: string; time: string; minutes?: number }
 
 export type ReportRange = 'day' | 'week' | 'month' | 'custom'
 /** from과 to를 모두 포함한다. */
@@ -356,12 +358,15 @@ export interface PlanHistoryItem {
   result: 'approved' | 'rejected'
   source: PlanProposal['source']
   canRestore?: boolean
+  /** 대화에서 승인한 변경. 되돌릴 때 쓴다. */
+  messageId?: string
+  canUndo?: boolean
 }
 
 /** Workers AI로 계획을 만들 수 없는 이유. no_server는 예시 모드처럼 부를 서버가 없다는 뜻이다. */
 export type AiPlanReason =
   | 'no_server' | 'key_required' | 'key_invalid' | 'limit' | 'running' | 'busy' | 'timeout' | 'unavailable'
-  | 'nothing' | 'no_room' | 'bad_answer' | 'changed'
+  | 'nothing' | 'no_room' | 'bad_answer' | 'changed' | 'outdated'
 export interface AiPlanStatus {
   reason: AiPlanReason | null
   /** 오늘 무료 한도에서 쓴 비율 0~1 */
@@ -370,9 +375,11 @@ export interface AiPlanStatus {
 export interface AiPlanRequest { today: string; from: string; dailyMinutes: number; startTime: string }
 export interface AiPlan {
   entries: NewTask[]
-  /** AI가 쓴 글 */
+  /** 서버가 계산한 결과로 쓴 설명 */
   summary: string
   reasons: { subjectId: SubjectId; text: string }[]
+  /** AI가 쓴 공부 방법. 숫자나 결과를 말하는 문장은 서버가 뺐다. */
+  advice: string[]
   /** 기간 안에 넣지 못한 분량 */
   leftovers: { materialId: string; amount: string }[]
   /** 최소 학습 빈도를 채우지 못하는 주의 수 */
@@ -382,7 +389,61 @@ export interface AiPlan {
   /** 하루 목표는 있는데 문제를 넣을 과목을 정하지 않았다. */
   noCodingSubject: boolean
   /** 과목마다 목표일(시험 전날 또는 계획의 마지막 날)까지 끝낼 수 있는지 서버가 잰 값 */
-  goals: { subjectId: SubjectId; examDate: string | null; until: string; shortMinutes: number; extraPerDay: number; prepMinutes: number | null }[]
+  goals: { subjectId: SubjectId; examDate: string | null; until: string; shortMinutes: number; extraPerDay: number; prepMinutes: number | null; /** 시험이 계획보다 늦을 때, 계획이 끝난 뒤에 이어서 할 시간. 아니면 null */ laterMinutes: number | null }[]
   /** 최근 4주에 실제로 공부한 하루 평균보다 계획이 훨씬 많을 때만 있다. */
   heavy: { actualMinutes: number; plannedMinutes: number } | null
+}
+
+/** AI 매니저와 나눈 대화. 프로젝트마다 따로 저장한다. */
+export interface AiChat {
+  id: string
+  title: string
+  updatedAt: string
+  /** 다음 말에도 반영하려고 기억하는 사정 */
+  memory: string[]
+}
+export type GoalField = 'goal' | 'currentLevel' | 'note' | 'priority' | 'minimumFrequency' | 'examDate'
+export interface TaskPlace extends TaskSlot { scope: string }
+export interface AiTaskChange {
+  kind: 'move' | 'resize' | 'add' | 'remove'
+  taskId: string
+  subjectId: SubjectId
+  title: string
+  before: TaskPlace | null
+  after: TaskPlace | null
+  why: string
+}
+/** 서버가 계산한 변경안. 승인하기 전에는 아무것도 바뀌지 않는다. */
+export interface AiChange {
+  kind: 'change'
+  /** 계산한 날. 날이 바뀌면 다시 계산해야 한다. */
+  today: string
+  label: string
+  /** once: 이번 일정만, lasting: 과목의 목표 설정도 바뀐다. */
+  scope: 'once' | 'lasting'
+  changes: AiTaskChange[]
+  subjects: { subjectId: SubjectId; field: GoalField; before: string | number | null; after: string | number | null }[]
+  restDates: { add: string[]; remove: string[] }
+  dayLimits: { date: string; before: number | null; after: number | null }[]
+  days: { date: string; before: number; after: number; limit: number }[]
+  minutes: { subjectId: SubjectId; before: number; after: number }[]
+  notes: string[]
+}
+/** 지금 속도로 남은 분량을 끝낼 수 있는지 기록으로 잰 값 */
+export interface AiForecast {
+  subjectId: SubjectId
+  until: string
+  basis: 'exam' | 'project'
+  neededMinutes: number
+  measured: boolean
+  expectedMinutes: number | null
+  verdict: 'enough' | 'short' | 'unknown' | 'passed'
+}
+export interface AiChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  detail: AiChange | { kind: 'forecast'; rows: AiForecast[] } | { kind: 'full_plan' | 'advice' | 'question' | 'note' } | null
+  /** 변경안에만 있다. */
+  status: 'pending' | 'applied' | 'dismissed' | 'replaced' | 'undone' | null
 }

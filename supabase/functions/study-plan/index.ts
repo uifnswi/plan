@@ -1,7 +1,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { isDate, isTime, isUuid } from '../_shared/planEntries.ts'
-import { buildBrief, checkPlan, readAnswer, schedule, type PlanData, type PlanOptions } from './plan.ts'
-import { AiError, askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, MODELS, mostNeurons } from './workersAi.ts'
+import { buildBrief, checkPlan, readAnswer, schedule, type PlanOptions } from './plan.ts'
+import type { ChatData } from './adjust.ts'
+import { answerChange, answerOf, buildChatBrief, CHAT_PROMPT, MAX_TEXT, currentOps, readReply, redact, type Turn } from './chat.ts'
+import { AiError, askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, MODELS, mostNeurons, PLAN_PROMPT } from './workersAi.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -44,29 +46,94 @@ Deno.serve(async (request) => {
   }
   const usage = async () => ({ used: Math.min(1, ok(await admin.rpc('ai_neurons_today')) / DAILY_NEURONS) })
 
-  const load = async (projectId: string): Promise<PlanData | null> => {
-    const project = ok(await supabase.from('projects').select('id,startDate,endDate,status,availableMinutes,dailyProblemMinimum').eq('id', projectId).maybeSingle())
+  const load = async (projectId: string): Promise<ChatData | null> => {
+    const project = ok(await supabase.from('projects').select('id,startDate,endDate,status,availableMinutes,dailyProblemMinimum,dayLimits').eq('id', projectId).maybeSingle())
     if (!project) return null
-    const [subjects, materials, tasks, events, settings, coding] = await Promise.all([
+    const [subjects, materials, tasks, sessions, events, settings, coding] = await Promise.all([
       pages((a, b) => supabase.from('subjects').select('id,name,goal,currentLevel,examDate,priority,minimumFrequency,note,archivedAt').eq('projectId', projectId).order('id').range(a, b)),
       pages((a, b) => supabase.from('materials').select('id,subjectId,kind,title,unit,total,completed,sections,content,subjects!inner(projectId)').eq('subjects.projectId', projectId).order('id').range(a, b)),
-      pages((a, b) => supabase.from('study_tasks').select('subjectId,materialId,sectionId,date,startTime,scope,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,subjects!inner(projectId)').eq('subjects.projectId', projectId).order('id').range(a, b)),
+      pages((a, b) => supabase.from('study_tasks').select('id,title,locked,subjectId,materialId,sectionId,date,startTime,scope,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,subjects!inner(projectId)').eq('subjects.projectId', projectId).order('id').range(a, b)),
+      pages((a, b) => supabase.from('study_sessions').select('id,task_id,study_tasks!inner(done,subjects!inner(projectId))').eq('study_tasks.done', false).eq('study_tasks.subjects.projectId', projectId).order('id').range(a, b)),
       // 개인 일정은 제목을 읽지 않는다.
       pages((a, b) => supabase.from('personal_events').select('date,startTime,endTime').gte('date', project.startDate).lte('date', project.endDate).order('id').range(a, b)),
       supabase.from('planner_settings').select('restWeekdays,restDates').maybeSingle().then(ok),
       supabase.from('coding_settings').select('subjectId,minutes').eq('projectId', projectId).maybeSingle().then(ok),
     ])
-    return { project, subjects, materials, tasks, events, settings: settings ?? { restWeekdays: [], restDates: [] }, coding }
+    const recorded = new Set(sessions.map((x) => x.task_id))
+    return { project, subjects, materials, tasks: tasks.map((t) => ({ ...t, recorded: recorded.has(t.id) })), events, settings: settings ?? { restWeekdays: [], restDates: [] }, coding }
   }
-  const readOptions = (data: PlanData): PlanOptions | null => {
+  const isToday = (day: unknown): day is string => isDate(day) && Math.abs(Date.parse(day) - Date.parse(new Date().toISOString().slice(0, 10))) <= 86_400_000
+  const readOptions = (data: ChatData): PlanOptions | null => {
     const { today, from, dailyMinutes, startTime } = body
-    const utc = Date.parse(new Date().toISOString().slice(0, 10))
-    if (!isDate(today) || Math.abs(Date.parse(today) - utc) > 86_400_000 || !isDate(from) || !isTime(startTime) || !Number.isInteger(dailyMinutes) || dailyMinutes < 30 || dailyMinutes > 1440) return null
+    if (!isToday(today) || !isDate(from) || !isTime(startTime) || !Number.isInteger(dailyMinutes) || dailyMinutes < 30 || dailyMinutes > 1440) return null
     if (data.project.status !== 'active' || from < today || from < data.project.startDate || from > data.project.endDate) return null
     return { today, from, to: data.project.endDate, dailyMinutes, startTime }
   }
 
+  /** 사용량을 먼저 잡고 부른 뒤 실제로 쓴 값으로 바꾼다. 전체 계획과 대화가 하루 한도를 함께 쓴다. */
+  const ask = async (brief: string, prompt = PLAN_PROMPT) => {
+    const safe = redact(brief)
+    const reserved = ok(await admin.rpc('reserve_ai_neurons', { account: user.id, model_name: model, amount: mostNeurons(model, safe, prompt), daily_limit: DAILY_NEURONS })) as { id?: string; reason?: string }
+    if (!reserved.id) return { reason: reserved.reason! }
+    const settle = async (used: number | null) => { const { error } = await admin.rpc('settle_ai_neurons', { request: reserved.id, used }); if (error) console.error('settle_ai_neurons', error.code) }
+    try {
+      const reply = await askWorkersAi({ account: account!, token: token!, model, brief: safe, prompt })
+      await settle(reply.neurons)
+      // 사용량만 기록한다. 보낸 글과 받은 답은 남기지 않는다.
+      console.log('workers-ai', prompt.name, model, reply.input, reply.output, reply.neurons)
+      return { content: reply.finished ? reply.content : null }
+    } catch (error) {
+      await settle(error instanceof AiError && !error.billed ? 0 : null)
+      throw error
+    }
+  }
+
+  const chat = async () => {
+    const { today, projectId, chatId } = body
+    const said = typeof body.text === 'string' ? redact(body.text.trim()) : ''
+    if (!isUuid(projectId) || (chatId != null && !isUuid(chatId)) || !said || said.length > MAX_TEXT || !isToday(today)) return json({ code: 'invalid' }, 400)
+    if (!configured) return json({ reason: 'key_required' })
+    // 데이터보다 먼저 읽는다. 그사이 바뀌면 승인할 때 거절된다.
+    const state = ok(await supabase.rpc('plan_state', { project_id: projectId }))
+    const data = await load(projectId)
+    if (!data || data.project.status !== 'active' || data.project.endDate < today) return json({ code: 'invalid' }, 400)
+    if (!data.subjects.some((s) => !s.archivedAt)) return json({ reason: 'nothing' })
+    const found = chatId ? ok(await supabase.from('ai_chats').select('memory').eq('id', chatId).eq('projectId', projectId).maybeSingle()) as { memory: string[] } | null : null
+    if (chatId && !found) return json({ code: 'invalid' }, 400)
+    const history: Turn[] = chatId ? (ok(await supabase.from('ai_chat_messages').select('role,text,status,label:detail->>label').eq('chatId', chatId).order('seq', { ascending: false }).limit(6)) as unknown as Turn[]).reverse() : []
+    const brief = buildChatBrief(data, today, said, history, found?.memory ?? [])
+    const reply = await ask(brief.text, CHAT_PROMPT)
+    if (reply.reason) return json({ reason: reply.reason, ...await usage() })
+    const understood = readReply(reply.content, brief, data, today)
+    const answer = understood && answerOf(data, today, understood)
+    // 답을 쓸 수 없으면 대화에도 남기지 않는다.
+    if (!answer || answer === 'rejected') return json({ reason: 'bad_answer', ...await usage() })
+    const saved = ok(await admin.rpc('save_chat_turn', {
+      account: user.id, project: projectId, chat: chatId ?? null, question: said, answer: answer.text, detail: { ...answer.detail, state }, remembered: understood!.remember,
+    }))
+    return json({ reason: null, chatId: saved, ...await usage() })
+  }
+
+  /** 미리 본 뒤에 일정이 바뀌었을 때, 같은 요청을 지금 일정으로 다시 계산한다. AI를 부르지 않는다. */
+  const recalculate = async () => {
+    const { today, messageId } = body
+    if (!isUuid(messageId) || !isToday(today)) return json({ code: 'invalid' }, 400)
+    const message = ok(await supabase.from('ai_chat_messages').select('status,detail,ai_chats!inner(projectId)').eq('id', messageId).maybeSingle())
+    if (message?.status !== 'pending') return json({ reason: 'changed' })
+    const projectId = (message.ai_chats as unknown as { projectId: string }).projectId
+    const state = ok(await supabase.rpc('plan_state', { project_id: projectId }))
+    const data = await load(projectId)
+    const ops = data && currentOps(message.detail.ops, data, today)
+    if (!data || data.project.status !== 'active' || !ops?.length) return json({ reason: 'outdated' })
+    const answer = answerChange(data, today, ops)
+    if (answer === 'rejected') return json({ reason: 'outdated' })
+    ok(await admin.rpc('replace_chat_change', { account: user.id, message: messageId, answer: answer.text, detail: { ...answer.detail, state } }))
+    return json({ reason: null })
+  }
+
   try {
+    if (body?.action === 'chat') return await chat()
+    if (body?.action === 'recalculate') return await recalculate()
     if (body?.action === 'status') return json({ reason: configured ? null : 'key_required', ...(configured ? await usage() : { used: 0 }) })
     if ((body?.action !== 'create' && body?.action !== 'save') || !isUuid(body.projectId)) return json({ code: 'invalid' }, 400)
     const data = await load(body.projectId)
@@ -87,19 +154,9 @@ Deno.serve(async (request) => {
     if (!configured) return json({ reason: 'key_required' })
     const brief = buildBrief(data, options)
     if (!brief.subjects.size) return json({ reason: 'nothing' })
-    const reserved = ok(await admin.rpc('reserve_ai_neurons', { account: user.id, model_name: model, amount: mostNeurons(model, brief.text), daily_limit: DAILY_NEURONS })) as { id?: string; reason?: string }
-    if (!reserved.id) return json({ reason: reserved.reason, ...await usage() })
-    const settle = async (used: number | null) => { const { error } = await admin.rpc('settle_ai_neurons', { request: reserved.id, used }); if (error) console.error('settle_ai_neurons', error.code) }
-
-    let reply
-    try { reply = await askWorkersAi({ account: account!, token: token!, model, brief: brief.text }) } catch (error) {
-      await settle(error instanceof AiError && !error.billed ? 0 : null)
-      throw error
-    }
-    await settle(reply.neurons)
-    // 사용량만 기록한다. 보낸 글과 받은 답은 남기지 않는다.
-    console.log('workers-ai', model, reply.input, reply.output, reply.neurons)
-    const answer = reply.finished ? readAnswer(reply.content, brief) : null
+    const reply = await ask(brief.text)
+    if (reply.reason) return json({ reason: reply.reason, ...await usage() })
+    const answer = readAnswer(reply.content, brief)
     if (!answer) return json({ reason: 'bad_answer', ...await usage() })
     const plan = schedule(data, options, brief, answer)
     if (!plan.entries.length) return json({ reason: 'no_room', ...await usage() })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { buildBrief, checkPlan, INSTRUCTIONS, readAnswer, schedule } from '../supabase/functions/study-plan/plan.ts'
+import { buildBrief, checkPlan, INSTRUCTIONS, methodOnly, readAnswer, schedule } from '../supabase/functions/study-plan/plan.ts'
 import { AiError, askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, errorOf, MODELS, mostNeurons, neurons } from '../supabase/functions/study-plan/workersAi.ts'
 import { gemmaAnswer, ids, options, sample } from './ai/sample.mjs'
 
@@ -24,7 +24,9 @@ test('a full plan reaches the end and passes the same checks as saving', () => {
   assert.equal(checkPlan(data, o, plan.entries), null)
   assert.ok(plan.entries.at(-1).date >= '2027-03-03')
   assert.deepEqual(plan.leftovers, [])
-  assert.deepEqual(plan.reasons, [{ subjectId: ids.history, text: '시험이 가까워요' }])
+  const spent = plan.entries.filter((e) => e.subjectId === ids.history)
+  const minutes = spent.reduce((n, e) => n + e.plannedMinutes, 0)
+  assert.equal(plan.reasons.find((r) => r.subjectId === ids.history).text, `우선순위가 높아요. 시험은 2월 13일이에요. ${spent.length}번, ${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}을 넣었어요. 남은 분량을 모두 넣었어요.`, 'numbers come from the calculated plan')
   assert.ok(plan.entries.every((e) => e.subjectId !== ids.history || e.date < '2027-02-13'), 'nothing for the exam on or after the exam day')
   assert.ok(plan.entries.every((e) => new Date(e.date).getUTCDay() !== 0 && e.date !== '2027-02-06'))
   const problemDays = plan.entries.filter((e) => e.scope === '1문제').map((e) => e.date)
@@ -42,6 +44,24 @@ test('pages and lectures come from what is really left, in order and once', () =
   assert.deepEqual(lectures.map((e) => e.sectionId), Array.from({ length: 15 }, (_, i) => `v${i + 10}`))
   for (const e of lectures) assert.ok(e.plannedMinutes * 60 >= data.materials[1].sections.find((s) => s.id === e.sectionId).durationSeconds, 'long enough for the real video')
   assert.ok(of(plan, ids.notes).every((e) => e.scope === '이어서 공부하기'), 'no pages are made up for a material without an amount')
+})
+
+test('an exam after the project end is not rushed into the project', () => {
+  const data = sample()
+  data.subjects.find((x) => x.id === ids.history).examDate = '2027-06-20'
+  const far = make(data)
+  const goal = far.plan.goals.find((g) => g.subjectId === ids.history)
+  assert.ok(goal.laterMinutes > 0, 'the rest is left for after the project')
+  assert.equal(goal.shortMinutes, 0)
+  assert.match(far.plan.summary, /시험일까지 이어서 공부/)
+  assert.match(far.plan.reasons.find((r) => r.subjectId === ids.history).text, /이번 기간의 몫만/)
+  assert.match(far.brief.text, /examAfterPlan/)
+  assert.ok(of(far.plan, ids.book).length < of(make().plan, ids.book).length)
+})
+
+test('AI sentences about amounts or results are dropped', () => {
+  assert.equal(methodOnly('틀린 문제를 다시 풀어 보세요. 30쪽을 모두 끝낼 수 있어요.'), '틀린 문제를 다시 풀어 보세요.')
+  assert.equal(methodOnly('모든 일정을 마쳤어요.'), '')
 })
 
 test('random plans never break dates, availability or existing entries', () => {

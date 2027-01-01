@@ -105,7 +105,7 @@ API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer
 
 ## Workers AI 학습 계획
 
-**운영에는 아직 적용하지 않았습니다.** 마이그레이션 `202701010021_ai_plan.sql` → 시크릿 등록 → `study-plan` 함수 배포 → `develop` 병합 순서로 진행합니다. 새 화면은 `plan_revisions.source`를 읽으므로 마이그레이션이 없으면 AI 매니저가 열리지 않습니다. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
+2027-01-01에 운영에 적용했습니다. 순서는 마이그레이션 `202701010021_ai_plan.sql` → 시크릿 등록 → `study-plan` 함수 배포 → `develop` 병합이었습니다. 새 화면은 `plan_revisions.source`를 읽으므로 마이그레이션이 없으면 AI 매니저가 열리지 않습니다. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
 
 - 021이 하는 일: 표 `ai_requests`와 함수 4개를 만들고 `plan_revisions`에 기본값이 `import`인 열 `source`를 더합니다. 기존 행의 다른 값, 정책, 함수는 바꾸지 않습니다.
 - 되돌릴 때는 이전 화면으로 배포합니다. 표와 열은 남겨 두어도 됩니다. AI만 끄려면 시크릿 `CLOUDFLARE_AI_TOKEN`을 지웁니다.
@@ -128,6 +128,23 @@ API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer
 5. 계획을 만들어 미리 보고, 취소하면 일정이 그대로인지, 승인하면 더해지기만 하는지 봅니다. Supabase 무료 플랜의 함수는 150초에 끊기므로 앱은 120초에서 멈춥니다.
 
 AI Gateway는 쓰지 않습니다. 로그나 캐시를 켜면 보낸 글이 저장될 수 있습니다.
+
+## 대화형 AI 매니저
+
+**운영에는 아직 적용하지 않았습니다.** 반드시 이 순서로 진행합니다. 새 함수와 새 화면은 022의 열을 읽으므로, 먼저 배포하면 AI 계획과 프로젝트 조회가 실패합니다. 예전 함수와 화면은 022를 적용한 뒤에도 그대로 동작합니다.
+
+1. `npx supabase db push --remote --dry-run`에 `202701010022_ai_chat.sql` 하나만 나오는지 보고 `npx supabase db push --remote`로 적용합니다.
+2. `npx supabase functions deploy study-plan`. 새 시크릿은 없습니다.
+3. PR을 `develop`에 병합합니다.
+4. 대화로 변경안을 받아 취소하면 일정이 그대로인지, 승인하면 보여 준 것만 바뀌는지, 되돌리면 원래대로인지 봅니다.
+
+- 022가 하는 일: 표 `ai_chats`, `ai_chat_messages`와 함수 9개를 만듭니다. `projects.dayLimits`(기본값 `{}`)와 `plan_revisions`의 `label`, `undo`, `messageId`(기본값 없음)를 더하고, `plan_revisions.kind`에 `chat`을 허용합니다. `replan_missed_tasks`는 날짜별 한도를 먼저 보도록 한 줄만 바뀌며, 한도를 정하지 않은 날은 전과 같습니다. 기존 행의 값, 정책, 다른 함수는 바꾸지 않습니다.
+- 되돌릴 때는 이전 화면과 함수를 배포합니다. 표와 열은 남겨 두어도 됩니다.
+- 실제 모델은 예시 데이터로 먼저 시험할 수 있습니다. 문장 10개에 많아도 약 920 Neurons입니다.
+
+  ```sh
+  CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰 node --experimental-strip-types tests/ai/chat-requests.mjs
+  ```
 
 ## Cloudflare Pages
 

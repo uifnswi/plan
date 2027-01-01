@@ -3,7 +3,7 @@ import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type { EventChange, EventTarget, RepeatGuards, TaskChange, TaskTarget } from './repeats'
 import type {
-  Account, AiConnection, AiPlan, AiPlanReason, AiPlanRequest, AiPlanStatus, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem, ExternalSolve, ProblemLink, SolvedAccount, SolvedReason, SolvedSync,
+  Account, AiChat, AiChatMessage, AiConnection, AiPlan, AiPlanReason, AiPlanRequest, AiPlanStatus, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem, ExternalSolve, ProblemLink, SolvedAccount, SolvedReason, SolvedSync,
   PlanProposal, ProblemAssignment, ProblemAttempt, ProblemQuery, ProblemResult, ProblemSearch, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
 } from './types'
 
@@ -137,6 +137,21 @@ export interface PlannerRepository {
   createAiPlan(projectId: string, request: AiPlanRequest): Promise<{ reason: AiPlanReason | null; plan?: AiPlan; used?: number }>
   /** 서버가 다시 검사한 다음 모두 더한다. 하나라도 넣을 수 없으면 하나도 넣지 않고, 기존 일정은 건드리지 않는다. */
   saveAiPlan(projectId: string, request: AiPlanRequest, entries: NewTask[]): Promise<{ reason: AiPlanReason | null }>
+
+  /** 최근에 쓴 대화부터 */
+  listChats(projectId: string): Promise<AiChat[]>
+  listChatMessages(chatId: string): Promise<AiChatMessage[]>
+  /** 대화만 지운다. 승인한 일정과 바꾼 기록은 남는다. */
+  deleteChat(chatId: string): Promise<void>
+  /** chatId가 없으면 새 대화를 시작한다. 답이나 변경안을 저장할 뿐 일정은 바뀌지 않는다. */
+  sendChat(projectId: string, input: { text: string; chatId: string | null; today: string }): Promise<{ reason: AiPlanReason | null; chatId?: string; used?: number }>
+  /** 미리 본 뒤에 무엇이든 바뀌었으면 하나도 바꾸지 않고 changed를 돌려준다. */
+  applyPlanChange(messageId: string, today: string): Promise<{ reason: AiPlanReason | null }>
+  dismissPlanChange(messageId: string): Promise<void>
+  /** 같은 요청을 지금 일정으로 다시 계산한다. AI를 부르지 않는다. */
+  recalculatePlanChange(messageId: string, today: string): Promise<{ reason: AiPlanReason | null }>
+  /** 승인한 뒤에 공부했거나 다시 고친 일정이 있으면 되돌리지 않고 changed를 돌려준다. */
+  undoPlanChange(historyId: string): Promise<{ reason: AiPlanReason | null }>
 }
 
 /** 서비스 로그인. Google 계정만 쓴다. ChatGPT 연결과는 별개다. */

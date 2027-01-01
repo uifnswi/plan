@@ -21,14 +21,14 @@ const session = { access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encod
 const subject = (id, name, color, shape) => ({ id, projectId: 'p', name, goal: '800점', currentLevel: '495점', examDate: null, priority: 1, minimumFrequency: '주 5회', note: '', color, shape, archivedAt: null })
 const tables = {
   projects: [{ id: 'p', name: '겨울방학', startDate: day(-5), endDate: day(40), status: 'active', availableMinutes: [0, 240, 240, 240, 240, 240, 120], autoReplan: false, dailyProblemMinimum: 0 }],
-  subjects: [subject('toeic', '토익', 'sky', 'scallop'), subject('history', '한능검', 'apricot', 'blossom')],
+  subjects: [subject('toeic', '토익', 'sky', 'scallop'), subject('history', '한능검', 'apricot', 'blossom'), subject('license', '컴활', 'lime', 'clover')],
   materials: [{ id: 'rc', subjectId: 'toeic', kind: 'textbook', title: '토익 RC 기본서', source: '', unit: '쪽', total: 520, completed: 158, sections: [], content: null, subjects: { projectId: 'p' } }],
   planner_settings: [{ current_project: 'p', notifications: {}, restWeekdays: [0], restDates: [] }],
   plan_revisions: [{ id: 'r', created_at: `${today}T01:00:00Z`, task_ids: ['a', 'b'], kind: 'import', source: 'ai', restored_at: null, moves: [] }],
 }
 const entries = Array.from({ length: 20 }, (_, i) => ({ subjectId: i % 2 ? 'history' : 'toeic', ...(i % 2 ? {} : { materialId: 'rc' }), date: day(1 + Math.floor(i / 2)), startTime: i % 2 ? '10:10' : '09:00', title: i % 2 ? '한능검 복습' : '토익 RC 기본서', scope: i % 2 ? '앞에서 공부한 범위' : `${159 + i * 8}~${174 + i * 8}쪽`, plannedMinutes: 60 }))
-const plan = { entries, summary: '토익 RC를 먼저 끝내고 마지막 두 주에 복습을 늘려요.', reasons: [{ subjectId: 'toeic', text: '목표 점수까지 차이가 커서 시간을 더 줬어요.' }], leftovers: [{ materialId: 'rc', amount: '42쪽' }], lowFrequency: [{ subjectId: 'history', weeks: 2 }], shortProblemDays: 0, noCodingSubject: false,
-  goals: [{ subjectId: 'toeic', examDate: null, until: day(40), shortMinutes: 170, extraPerDay: 5, prepMinutes: null }, { subjectId: 'history', examDate: day(20), until: day(19), shortMinutes: 0, extraPerDay: 0, prepMinutes: 600 }], heavy: { actualMinutes: 70, plannedMinutes: 200 } }
+const plan = { entries, summary: '10일 동안 20시간을 넣었어요.', advice: ['틀린 문제를 모아 다시 풀어 보세요.'], reasons: [{ subjectId: 'toeic', text: '목표 점수까지 차이가 커서 시간을 더 줬어요.' }], leftovers: [{ materialId: 'rc', amount: '42쪽' }], lowFrequency: [{ subjectId: 'history', weeks: 2 }], shortProblemDays: 0, noCodingSubject: false,
+  goals: [{ subjectId: 'toeic', examDate: null, until: day(40), shortMinutes: 170, extraPerDay: 5, prepMinutes: null, laterMinutes: null }, { subjectId: 'history', examDate: day(20), until: day(19), shortMinutes: 0, extraPerDay: 0, prepMinutes: 600, laterMinutes: null }, { subjectId: 'license', examDate: day(70), until: day(40), shortMinutes: 0, extraPerDay: 0, prepMinutes: null, laterMinutes: 300 }], heavy: { actualMinutes: 70, plannedMinutes: 200 } }
 
 let browser
 let server
@@ -58,10 +58,14 @@ async function check(width) {
   }
 
   await page.goto(`http://127.0.0.1:${port}/manager`)
-  await page.getByText('오늘 무료 사용량의 4%를 썼어요.').waitFor()
-  await page.getByText('ChatGPT가 연결되지 않았어요').waitFor()
-  await page.getByText('“AI로 만든 계획”').waitFor()
+  await page.getByText('AI로 만든 계획', { exact: true }).waitFor()
+  // JSON 가져오기는 남아 있고 접혀 있다.
+  assert.equal(await page.getByLabel('학습 계획 JSON').isVisible(), false)
+  await page.getByText('고급 옵션: ChatGPT에서 만들어 가져오기').click()
+  await page.getByText('아직 승인 전이에요').waitFor()
   await page.getByLabel('학습 계획 JSON').waitFor()
+  await button('전체 계획 만들기').click()
+  await page.getByText('오늘 무료 사용량의 4%를 썼어요.').waitFor()
   await shot('start')
 
   // 한도에 닿으면 안내만 하고 계획을 만들지 않는다.
@@ -77,6 +81,8 @@ async function check(width) {
   await page.getByText(/약 2시간 50분이 부족해요. 남는 분량: 토익 RC 기본서 42쪽\./).waitFor()
   await page.getByText(/시험 직전 복습과 실전 연습은 10시간이에요/).waitFor()
   await page.getByText(/최근 4주에는 공부한 날 평균 1시간 10분/).waitFor()
+  await page.getByText(/이 계획이 끝난 뒤의 시험이라 이번 기간의 몫만 넣었어요\. 남은 약 5시간은 시험일까지/).waitFor()
+  await page.getByText('AI가 쓴 공부 방법이에요').waitFor()
   await shot('preview')
   assert.ok(calls.every((c) => c.action !== 'save'), 'nothing is saved before the approval')
 

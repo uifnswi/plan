@@ -10,10 +10,10 @@ import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
 import type {
-  AiPlan, AiPlanReason, AiPlanStatus, ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
+  AiChat, AiChatMessage, AiPlan, AiPlanReason, AiPlanStatus, ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
 } from './types'
 
-const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
+const select = 'id,name,startDate,endDate,status,availableMinutes,dayLimits,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
 const settingsFields = 'notifications,restWeekdays,restDates'
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -47,6 +47,12 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
 async function studyPlan<T extends { reason: AiPlanReason | null }>(body: Record<string, unknown>): Promise<T | { reason: 'unavailable' }> {
   const { data, error } = await db().functions.invoke<T>('study-plan', { body })
   return error || !data ? { reason: 'unavailable' } : data
+}
+
+/** 미리 본 뒤에 바뀌어 DB가 거절하면 changed다. 이때는 하나도 바뀌지 않았다. */
+async function planChange(name: string, args: Record<string, unknown>): Promise<{ reason: AiPlanReason | null }> {
+  const { error } = await db().rpc(name, args)
+  return { reason: !error ? null : error.code === 'P0001' ? 'changed' : 'unavailable' }
 }
 
 /** solved.ac 요청은 모두 이 함수를 거친다. 로그인한 계정의 토큰만 서버가 쓴다. */
@@ -178,10 +184,10 @@ export const supabaseRepository: PlannerRepository = {
   async getRepeatGuards(projectId, repeatId) {
     const [sessions, revisions] = await Promise.all([
       page<{ task_id: string }>((from, to) => db().from('study_sessions').select('task_id,study_tasks!inner(repeatId)').eq('study_tasks.repeatId', repeatId).order('id').range(from, to)),
-      page<{ task_ids: string[] }>((from, to) => db().from('plan_revisions').select('task_ids').eq('project_id', projectId).eq('kind', 'replan').is('restored_at', null)
+      page<{ kind: string; task_ids: string[]; moves: PlanMove[] }>((from, to) => db().from('plan_revisions').select('kind,task_ids,moves').eq('project_id', projectId).in('kind', ['replan', 'chat']).is('restored_at', null)
         .order('id').range(from, to)),
     ])
-    return { recorded: sessions.map((s) => s.task_id), replanned: revisions.flatMap((r) => r.task_ids) }
+    return { recorded: sessions.map((s) => s.task_id), replanned: revisions.flatMap((r) => (r.kind === 'chat' ? r.moves.map((m) => m.id) : r.task_ids)) }
   },
   async changeRepeatedTasks(projectId, targets, change) {
     result(await db().rpc('change_repeated_tasks', { project_id: projectId, targets, change, today: today() }))
@@ -321,7 +327,7 @@ export const supabaseRepository: PlannerRepository = {
       supabaseRepository.getSettings(),
       db().from('projects').select('id,status').eq('id', projectId).single(),
       listArchivePeriods(),
-      page<{ moves: PlanMove[] }>((from, to) => db().from('plan_revisions').select('moves').eq('project_id', projectId).eq('kind', 'replan').is('restored_at', null)
+      page<{ moves: PlanMove[] }>((from, to) => db().from('plan_revisions').select('moves').eq('project_id', projectId).in('kind', ['replan', 'chat']).is('restored_at', null)
         .order('created_at').order('id').range(from, to)),
     ])
     return buildReport({
@@ -372,16 +378,18 @@ export const supabaseRepository: PlannerRepository = {
   getAiConnection: async () => ({ provider: 'chatgpt', status: 'unavailable' }),
   listExampleRequests: async () => [],
   async listPlanHistory() {
-    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids,kind,source,restored_at')
+    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids,kind,source,restored_at,label,messageId')
       .order('created_at', { ascending: false }).order('id').range(from, to))
     return rows.map((row) => ({
       id: row.id,
       date: new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(row.created_at)),
-      request: row.restored_at ? '미완료 일정 재조정 복구됨' : row.kind === 'replan' ? '미완료 일정 재조정' : row.source === 'ai' ? 'AI로 만든 계획' : 'JSON 계획 가져오기',
+      request: row.kind === 'chat' ? `${row.label}${row.restored_at ? ' (되돌림)' : ''}` : row.restored_at ? '미완료 일정 재조정 복구됨' : row.kind === 'replan' ? '미완료 일정 재조정' : row.source === 'ai' ? 'AI로 만든 계획' : 'JSON 계획 가져오기',
       changeCount: row.task_ids.length,
       result: 'approved',
       source: row.source === 'ai' ? 'ai' : 'import',
       canRestore: row.kind === 'replan' && !row.restored_at,
+      messageId: row.messageId ?? undefined,
+      canUndo: row.kind === 'chat' && !row.restored_at,
     }))
   },
   async getAiPlanStatus() {
@@ -389,6 +397,19 @@ export const supabaseRepository: PlannerRepository = {
   },
   createAiPlan: (projectId, request) => studyPlan<{ reason: AiPlanReason | null; plan?: AiPlan; used?: number }>({ action: 'create', projectId, ...request }),
   saveAiPlan: (projectId, request, entries) => studyPlan<{ reason: AiPlanReason | null }>({ action: 'save', projectId, ...request, entries }),
+  listChats: (projectId) => page<AiChat>((from, to) => db().from('ai_chats').select('id,title,updatedAt,memory').eq('projectId', projectId)
+    .order('updatedAt', { ascending: false }).order('id').range(from, to)),
+  listChatMessages: (chatId) => page<AiChatMessage>((from, to) => db().from('ai_chat_messages').select('id,role,text,detail,status').eq('chatId', chatId).order('seq').range(from, to)),
+  async deleteChat(chatId) {
+    result(await db().from('ai_chats').delete().eq('id', chatId))
+  },
+  sendChat: (projectId, input) => studyPlan<{ reason: AiPlanReason | null; chatId?: string; used?: number }>({ action: 'chat', projectId, ...input }),
+  applyPlanChange: (messageId, today) => planChange('apply_plan_change', { message_id: messageId, today }),
+  async dismissPlanChange(messageId) {
+    result(await db().rpc('dismiss_plan_change', { message_id: messageId }))
+  },
+  recalculatePlanChange: (messageId, today) => studyPlan<{ reason: AiPlanReason | null }>({ action: 'recalculate', messageId, today }),
+  undoPlanChange: (historyId) => planChange('undo_plan_change', { revision_id: historyId }),
   requestProposal: async () => { throw new Error('공식 ChatGPT 연결이 필요해요.') },
   resolveProposal: async () => { throw new Error('승인할 제안이 없어요.') },
 }

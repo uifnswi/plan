@@ -66,6 +66,20 @@ const tables = {
   personal_events: Array.from({ length: 10 }, (_, i) => ({ id: `event-${i}`, title: LONG, date: day(i - 3), startTime: '12:00', endTime: '13:00', repeatId: null })),
   study_sessions: tasks.slice(0, 40).map((t, i) => ({ taskId: t.id, startedAt: `${day(-(i % 14))}T01:00:00Z`, endedAt: `${day(-(i % 14))}T05:00:00Z`, creditedSeconds: 14_000 })),
   plan_revisions: Array.from({ length: 8 }, (_, i) => ({ id: `revision-${i}`, created_at: `${day(-i)}T01:00:00Z`, task_ids: ['a', 'b'], kind: i % 2 ? 'replan' : 'import', restored_at: null, moves: [] })),
+  ai_chats: Array.from({ length: 6 }, (_, i) => ({ id: `chat-${i}`, title: i % 2 ? LONG : UNBROKEN, updatedAt: `${day(-i)}T01:00:00Z`, memory: [LONG, UNBROKEN] })),
+  ai_chat_messages: [
+    { id: 'm1', role: 'user', text: `${UNBROKEN} ${LONG}`, detail: null, status: null },
+    { id: 'm2', role: 'assistant', text: LONG, status: null, detail: { kind: 'forecast', rows: ['enough', 'short', 'unknown', 'passed'].map((verdict, i) => ({ subjectId: `subject-${i}`, until: day(40), basis: i % 2 ? 'exam' : 'project', neededMinutes: 99_999, measured: false, expectedMinutes: 88_888, verdict })) } },
+    { id: 'm3', role: 'user', text: UNBROKEN, detail: null, status: null },
+    { id: 'm4', role: 'assistant', text: UNBROKEN, status: 'pending', detail: {
+      kind: 'change', today, label: LONG, scope: 'lasting',
+      changes: ['move', 'resize', 'add', 'remove'].flatMap((kind, k) => [0, 1, 2].map((i) => ({ kind, taskId: `${kind}-${i}`, subjectId: `subject-${i}`, title: i % 2 ? UNBROKEN : LONG, why: LONG,
+        before: kind === 'add' ? null : { date: day(k), startTime: '19:30', plannedMinutes: 720, scope: UNBROKEN }, after: kind === 'remove' ? null : { date: day(k + 1), startTime: '09:00', plannedMinutes: 715, scope: LONG } }))),
+      subjects: [{ subjectId: 'subject-0', field: 'note', before: UNBROKEN, after: `${LONG}\n${UNBROKEN}` }, { subjectId: 'subject-1', field: 'examDate', before: null, after: day(90) }],
+      restDates: { add: [day(3)], remove: [day(4)] }, dayLimits: [{ date: day(1), before: 1435, after: 715 }],
+      days: Array.from({ length: 9 }, (_, i) => ({ date: day(i), before: 1435, after: 715, limit: 1439 })), minutes: Array.from({ length: 8 }, (_, i) => ({ subjectId: `subject-${i}`, before: 99_999, after: 88_888 })), notes: [LONG, UNBROKEN],
+    } },
+  ],
   archive_periods: [
     { id: 'a', projectId: null, subjectId: 'subject-8', startedAt: `${day(-3)}T01:00:00Z`, endedAt: null, recordedAt: `${day(-3)}T01:00:00Z` },
     { id: 'b', projectId: null, subjectId: 'subject-1', startedAt: `${day(-15)}T01:00:00Z`, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-15)}T01:00:00Z` },
@@ -95,8 +109,8 @@ async function open(browser, viewport, signedIn = true) {
     if (name === 'solved-ac') return route.fulfill({ json: { reason: 'unavailable', pools: request.postDataJSON().queries.map((q, n) => ({ ...q, stale: true, savedAt: `${day(-9)}T00:00:00Z`, problems: Array.from({ length: 12 }, (_, i) => ({ number: 40_000 + n * 100 + i, solvedId: 40_000 + n * 100 + i, label: null, link: null, title: i % 2 ? LONG : UNBROKEN, level: q.low, tags: [q.tag] })) })) }, headers })
     if (name === 'study-plan') return route.fulfill({ json: { reason: null, used: 1, plan: {
       entries: Array.from({ length: 12 }, (_, i) => ({ subjectId: `subject-${i % 8}`, date: day(1 + Math.floor(i / 2)), startTime: i % 2 ? '19:30' : '09:00', title: i % 2 ? LONG : UNBROKEN, scope: i % 2 ? UNBROKEN : LONG, plannedMinutes: 120 })),
-      summary: `${LONG} ${UNBROKEN}`, reasons: [{ subjectId: 'subject-1', text: UNBROKEN }, { subjectId: 'subject-0', text: LONG }], leftovers: [{ materialId: 'empty', amount: '12345쪽' }], lowFrequency: [{ subjectId: 'subject-1', weeks: 12 }], shortProblemDays: 30, noCodingSubject: false,
-      goals: [{ subjectId: 'subject-0', examDate: day(9), until: day(8), shortMinutes: 99_999, extraPerDay: 1000, prepMinutes: 9999 }, { subjectId: 'subject-1', examDate: day(9), until: day(8), shortMinutes: 0, extraPerDay: 0, prepMinutes: 0 }], heavy: { actualMinutes: 61, plannedMinutes: 1439 },
+      summary: `${LONG} ${UNBROKEN}`, advice: [LONG, UNBROKEN], reasons: [{ subjectId: 'subject-1', text: UNBROKEN }, { subjectId: 'subject-0', text: LONG }], leftovers: [{ materialId: 'empty', amount: '12345쪽' }], lowFrequency: [{ subjectId: 'subject-1', weeks: 12 }], shortProblemDays: 30, noCodingSubject: false,
+      goals: [{ subjectId: 'subject-0', examDate: day(9), until: day(8), shortMinutes: 99_999, extraPerDay: 1000, prepMinutes: 9999, laterMinutes: null }, { subjectId: 'subject-1', examDate: day(9), until: day(8), shortMinutes: 0, extraPerDay: 0, prepMinutes: 0, laterMinutes: 99_999 }], heavy: { actualMinutes: 61, plannedMinutes: 1439 },
     } }, headers })
     let rows = tables[name] ?? []
     const id = url.searchParams.get('id')
@@ -324,6 +338,10 @@ async function run(browser, size) {
     },
     async manager() {
       await go('/manager')
+      await page.getByLabel('변경 미리보기').waitFor()
+      for (const s of await page.locator('main summary').all()) await s.click().catch(() => {})
+      await check('manager chat'); await bottom('manager chat')
+      await button('전체 계획 만들기', true).click()
       await page.getByLabel('학습 계획 JSON').fill(JSON.stringify([{ subjectId: uid, date: today, startTime: '09:00', title: LONG, scope: UNBROKEN, plannedMinutes: 60 }, { subjectId: uid, date: today, startTime: '11:00', title: UNBROKEN, scope: LONG, plannedMinutes: 60 }]))
       await button('미리 보기').click(); await page.getByText('추가할 일정 2개').waitFor()
       await button('AI로 계획 만들기').click(); await page.getByText('일정 12개를 추가할까요?').waitFor()
