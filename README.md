@@ -21,7 +21,7 @@ npm run build
 
 ## Supabase 계정 모드
 
-[.env.example](.env.example)을 `.env.local`로 복사하고 `VITE_DATA_SOURCE=supabase`, 프로젝트 URL과 공개 키를 설정합니다. 최신 마이그레이션은 `202701010017_archive_periods.sql`입니다. 마이그레이션, 로그인 설정과 Cloudflare Pages 배포는 [DEPLOYMENT.md](DEPLOYMENT.md)를 참고하세요. 호출 규약은 [API.md](API.md), 설계는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있습니다.
+[.env.example](.env.example)을 `.env.local`로 복사하고 `VITE_DATA_SOURCE=supabase`, 프로젝트 URL과 공개 키를 설정합니다. 최신 마이그레이션은 `202701010017_archive_periods.sql`이며 운영에도 적용했습니다. 마이그레이션, 로그인 설정과 Cloudflare Pages 배포는 [DEPLOYMENT.md](DEPLOYMENT.md)를 참고하세요. 호출 규약은 [API.md](API.md), 설계는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있습니다.
 
 ## 최초 요구사항 대비 기능 상태
 
@@ -49,7 +49,7 @@ npm run build
 
 과목과 프로젝트를 보관하면 현재 학습 목록, 새 일정, 자동 재조정과 일정·시험 알림에서 빠지고 일정, 공부 시간, 자료, 진도와 백준 기록은 모두 남습니다. 재던 타이머는 그때까지의 시간을 저장하고 멈춥니다. 보관한 항목은 프로젝트와 목표 화면에서 확인하고 다시 활성화합니다.
 
-보관한 과목의 공부 시간은 리포트에 계속 들어가고, 보관한 날부터 다시 활성화하기 전날까지의 미완료 일정은 달성률에서 뺍니다. 다시 활성화하거나 자동 재조정을 해도 지난 달성률은 달라지지 않습니다. 영구 삭제는 지워지는 개수를 보여 주고 "영구 삭제"라고 적어야 실행됩니다.
+보관한 과목의 공부 시간은 리포트에 계속 들어가고, 보관한 날부터 다시 활성화하기 전날까지의 미완료 일정은 달성률에서 뺍니다. 다시 활성화하거나 자동 재조정을 해도 지난 달성률은 달라지지 않습니다. 일정을 직접 다른 날로 옮기면 달라질 수 있고([#24](https://github.com/uifnswi/plan/issues/24)), 지난 주의 학습 빈도는 지금의 목표와 쉬는 날로 계산합니다([#25](https://github.com/uifnswi/plan/issues/25)). 영구 삭제는 지워지는 개수를 보여 주고 "영구 삭제"라고 적어야 실행됩니다.
 
 ## 백업 및 내보내기
 
