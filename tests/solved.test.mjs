@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cacheKey, findPools, readProblems, readQueries, searchUrl, SolvedError } from '../supabase/functions/solved-problems/solved.ts'
+import { cacheKey, findPools, identify, OTHER_JUDGE, readLink, readProblems, readQueries, searchUrl, SolvedError } from '../supabase/functions/solved-ac/solved.ts'
 
 const query = { tag: 'dp', low: 6, high: 8, page: 1 }
 const now = Date.parse('2027-01-10T00:00:00Z')
@@ -10,7 +10,7 @@ const item = (number, rest = {}) => ({
   titles: [{ ojId: 'jungol', language: 'ko', title: '다른 제목', isOriginal: true }, { ojId: 'boj', language: 'ko', title: ` 문제 ${number} `, isOriginal: false }],
   tags: [{ id: 1, key: 'dp', isMeta: false }, { id: 2, key: 'easy_mode', isMeta: true }], ...rest,
 })
-const found = (number, level = 7, tags = ['dp']) => ({ number, title: `문제 ${number}`, level, tags })
+const found = (number, level = 7, tags = ['dp']) => ({ number, solvedId: number, label: null, link: null, title: `문제 ${number}`, level, tags })
 function sources(rest = {}) {
   const calls = { search: [], take: [], save: [], all: 0 }
   return {
@@ -27,14 +27,22 @@ test('only small, well-formed searches are accepted', () => {
   for (const bad of [null, {}, { queries: [] }, { queries: Array(13).fill(query) }, { queries: [{ ...query, tag: 'dp oj:x' }] }, { queries: [{ ...query, low: 9 }] }, { queries: [{ ...query, page: 11 }] }, { queries: [{ ...query, high: 31 }] }]) assert.equal(readQueries(bad), null)
   const url = searchUrl(query)
   assert.equal(url.origin + url.pathname, 'https://solved.ac/api/v4/problems')
-  assert.equal(url.searchParams.get('q'), 'tag:dp tier:s5..s3 oj:boj')
+  assert.equal(url.searchParams.get('q'), 'tag:dp tier:s5..s3')
   assert.ok(searchUrl({ tag: 'a'.repeat(40), low: 1, high: 30, page: 10 }).searchParams.get('q').length <= 100)
   assert.ok(cacheKey({ tag: 'a'.repeat(40), low: 10, high: 30, page: 10 }).length <= 130)
 })
 
-test('problems outside the request or from other judges are dropped', () => {
-  const list = [item(1), item(2, { level: 12 }), item(3, { judgeIds: [{ ojId: 'jungol', problemId: '3' }] }), item(4, { titles: [{ ojId: 'boj', language: 'en', title: 'x' }] }), item(5, { tags: [{ key: 'bfs' }] }), item(6, { isStandard: false }), null]
+test('problems outside the request, without a Korean title or already solved are dropped', () => {
+  const list = [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(7, { subId: 'a' }), item(8, { judgeIds: [] }), item(4, { titles: [{ ojId: 'boj', language: 'en', title: 'x' }] }), item(5, { tags: [{ key: 'bfs' }] }), item(6, { isStandard: false }), null]
   assert.deepEqual(readProblems({ problems: list }, query), [found(1)])
+  // 백준에 없는 문제는 번호가 겹치지 않고, 원본 주소는 공식 상세 조회에서만 읽는다.
+  const other = item(3, { judgeIds: [{ ojId: 'jungol', problemId: '1234', subId: '' }] })
+  assert.deepEqual(readProblems({ problems: [other] }, query), [{ ...found(3), number: OTHER_JUDGE + 3, label: 'jungol 1234', title: '다른 제목' }])
+  assert.equal(identify(item(3, { judgeIds: [{ ojId: 'jungol', problemId: '1' }, { ojId: 'boj', problemId: '77', subId: '' }] })).number, 77)
+  const links = (url) => ({ ...other, ojLinks: [{ ojId: 'x', ojName: 'X', nativeProblemId: '1', url: 'https://x.example/1' }, { ojId: 'jungol', ojName: '정올', nativeProblemId: '1234', url }] })
+  assert.deepEqual(readLink(links('https://jungol.example/p/1234'), 3), { solvedId: 3, label: '정올 1234', link: 'https://jungol.example/p/1234' })
+  assert.equal(readLink(links('javascript:alert(1)'), 3).link, 'https://x.example/1')
+  assert.equal(readLink(links('https://jungol.example/p/1234'), 4), null)
   for (const broken of [null, {}, { problems: 'x' }]) assert.deepEqual(readProblems(broken, query), [])
 })
 

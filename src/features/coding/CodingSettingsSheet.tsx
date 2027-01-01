@@ -5,9 +5,9 @@ import { Select } from '@/components/Select'
 import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { TimePicker } from '@/components/TimePicker'
-import { DEFAULT_LEVEL, LANGUAGES, TYPES, levelName, parseLevel } from '@/data/coding'
+import { DEFAULT_LEVEL, LANGUAGES, TYPES, levelName, parseLevel, tierName } from '@/data/coding'
 import { useActiveProject, useSaveCodingSettings, useSubjects } from '@/data/hooks'
-import type { CodingSettings } from '@/data/types'
+import type { CodingSettings, SolvedAccount } from '@/data/types'
 import { notify } from '@/lib/notify'
 
 const levels = Array.from({ length: 25 }, (_, i) => ({ value: String(i + 1), label: levelName(i + 1) }))
@@ -19,17 +19,20 @@ const modes: { value: CodingSettings['mode']; label: string; about: string }[] =
 const row = 'flex cursor-pointer items-start gap-3 border-b border-line py-3'
 
 /** 코딩테스트 학습 설정. 처음에는 과목에 적어 둔 실력을 읽어 채운다. */
-export function CodingSettingsSheet({ settings, onClose, onSaved }: { settings: CodingSettings | null; onClose: () => void; onSaved?: () => void }) {
+export function CodingSettingsSheet({ settings, solved, onClose, onSaved }: { settings: CodingSettings | null; solved: SolvedAccount | null; onClose: () => void; onSaved?: () => void }) {
   const project = useActiveProject()
   const { subjects } = useSubjects()
   const save = useSaveCodingSettings()
   const guess = subjects.find((s) => s.name.includes('코딩')) ?? subjects.find((s) => s.name.includes('알고리즘')) ?? subjects[0]
   const written = settings ? settings.currentLevel : guess ? parseLevel(guess.currentLevel) : null
   const [level, setLevel] = useState(written ? String(written) : '')
-  const [target, setTarget] = useState(String(settings?.targetLevel ?? Math.min((written ?? DEFAULT_LEVEL) + 4, 25)))
+  const tier = solved?.tier ? Math.min(solved.tier, 30) : null
+  const [useTier, setUseTier] = useState(settings?.useTier ?? true)
+  const tiered = Boolean(tier) && useTier
+  const [target, setTarget] = useState(String(settings?.targetLevel ?? Math.min((tier ?? written ?? DEFAULT_LEVEL) + 4, 25)))
   const [mode, setMode] = useState(settings?.mode ?? 'auto')
   const [tags, setTags] = useState(settings?.tags ?? [])
-  const tooLow = Boolean(level) && Number(target) < Number(level)
+  const tooLow = !tiered && Boolean(level) && Number(target) < Number(level)
   const noType = mode === 'pick' && !tags.length
 
   return (
@@ -40,7 +43,7 @@ export function CodingSettingsSheet({ settings, onClose, onSaved }: { settings: 
         const text = (key: string) => String(form.get(key) ?? '')
         save.mutate({
           settings: {
-            subjectId: text('subjectId') || null, language: text('language'), currentLevel: level ? Number(level) : null, targetLevel: Number(target),
+            subjectId: text('subjectId') || null, language: text('language'), currentLevel: level ? Math.min(Number(level), Number(target)) : null, useTier, targetLevel: Number(target),
             mode, tags, minutes: Number(form.get('minutes')), startTime: text('startTime'),
           },
           dailyGoal: Number(form.get('goal')),
@@ -52,13 +55,19 @@ export function CodingSettingsSheet({ settings, onClose, onSaved }: { settings: 
         </Field>
         <Field label="사용 언어"><Select name="language" defaultValue={settings?.language} options={LANGUAGES.map((value) => ({ value, label: value }))} /></Field>
         <div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="현재 실력"><Select value={level} onChange={setLevel} options={[{ value: '', label: '잘 모르겠어요' }, ...levels]} /></Field>
+          {tier && (
+            <label className="mb-4 flex cursor-pointer items-start gap-3 border-y border-line py-3">
+              <input type="checkbox" checked={useTier} onChange={(event) => setUseTier(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-ink" />
+              <span className="min-w-0"><span className="block font-semibold">solved.ac 티어를 현재 실력으로 쓰기</span><span className="text-caption text-muted">지금 {tierName(solved!.tier)}예요. 동기화해서 티어가 바뀌면 추천 난이도도 바뀌어요.</span></span>
+            </label>
+          )}
+          <div className={tiered ? '' : 'grid grid-cols-2 gap-3'}>
+            {!tiered && <Field label="현재 실력"><Select value={level} onChange={setLevel} options={[{ value: '', label: '잘 모르겠어요' }, ...levels]} /></Field>}
             <Field label="목표 난이도"><Select value={target} onChange={setTarget} options={levels} /></Field>
           </div>
           {tooLow
             ? <p role="alert" className="mt-1.5 text-caption text-danger">목표 난이도를 현재 실력과 같거나 높게 골라 주세요.</p>
-            : <p className="mt-1.5 text-caption text-muted">{level ? '푼 결과에 따라 난이도를 조금씩 올리거나 내려요.' : `${levelName(DEFAULT_LEVEL)}의 쉬운 문제부터 시작해서, 푼 결과에 따라 난이도를 맞춰요.`}</p>}
+            : <p className="mt-1.5 text-caption text-muted">{tiered && tier! > Number(target) ? '지금 티어가 목표보다 높아요. 목표를 올리면 더 어려운 문제를 추천해요.' : tiered || level ? '푼 결과에 따라 난이도를 조금씩 올리거나 내려요.' : `${levelName(DEFAULT_LEVEL)}의 쉬운 문제부터 시작해서, 푼 결과에 따라 난이도를 맞춰요.`}</p>}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="하루 목표 문제 수"><TextInput name="goal" type="number" inputMode="numeric" min={1} max={10} required defaultValue={Math.min(project.dailyProblemMinimum || 1, 10)} /></Field>

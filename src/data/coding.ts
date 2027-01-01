@@ -1,9 +1,15 @@
 /** 코딩테스트 문제 추천의 규칙. 난이도와 유형은 solved.ac의 값을 쓴다. 화면과 예시 저장소가 함께 쓴다. */
 import { addDays, toMinutes, toTime, weekStart, weekdayOf } from '../lib/date.ts'
-import type { BaekjoonProblem, CodingSettings, FixedEvent, FoundProblem, ProblemAttempt, ProblemKind, ProblemPool, ProblemQuery, ProblemResult, Project, Settings, StudyTask, Subject } from './types'
+import type { BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, FoundProblem, ProblemAttempt, ProblemKind, ProblemPool, ProblemQuery, ProblemResult, Project, Settings, SolvedAccount, StudyTask, Subject } from './types'
 
 const TIERS = ['브론즈', '실버', '골드', '플래티넘', '다이아몬드', '루비']
 const STEPS = ['V', 'IV', 'III', 'II', 'I']
+/** 연결한 계정에서 추천에 쓰는 값 */
+export type SolvedLevel = Pick<SolvedAccount, 'tier' | 'tierAt' | 'tagSolved'> | null
+/** 0은 난이도나 티어가 없는 것, 31은 마스터다. */
+export const tierName = (tier: number | null) => (!tier ? '티어 없음' : tier > 30 ? '마스터' : levelName(tier))
+/** 1000번, 정올 1234 */
+export const problemName = (problem: { number: number | null; label?: string | null }) => problem.label ?? `${problem.number}번`
 /** 1은 브론즈 V, 30은 루비 I */
 export const levelName = (level: number) => `${TIERS[Math.floor((level - 1) / 5)]} ${STEPS[(level - 1) % 5]}`
 /** "백준 실버 3", "골드 IV"처럼 적은 글에서 읽는다. 읽을 수 없으면 null */
@@ -72,14 +78,18 @@ export const isSuccess = (result: ProblemResult) => result === 'alone' || result
 
 const inOrder = (a: ProblemAttempt, b: ProblemAttempt) => a.triedOn.localeCompare(b.triedOn) || a.createdAt.localeCompare(b.createdAt)
 
-/** 정한 실력에서 시작해 그 뒤의 풀이로 조금씩 옮긴 지금 실력. 어려운 문제를 풀면 더 오르고 쉬운 문제를 못 풀면 더 내린다. */
-export function estimateLevel(settings: Pick<CodingSettings, 'currentLevel' | 'levelSetAt'>, problems: BaekjoonProblem[], attempts: ProblemAttempt[]) {
+/** 추천의 시작점. 티어를 쓰기로 했고 티어가 있으면 티어, 아니면 직접 정한 실력이다. */
+export const usesTier = (settings: Pick<CodingSettings, 'useTier'>, solved: SolvedLevel | undefined) => Boolean(settings.useTier && solved?.tier)
+/** 정한 실력이나 solved.ac 티어에서 시작해 그 뒤의 풀이로 조금씩 옮긴 지금 실력. 티어가 바뀌면 그 티어에서 다시 시작한다. 어려운 문제를 풀면 더 오르고 쉬운 문제를 못 풀면 더 내린다. */
+export function estimateLevel(settings: Pick<CodingSettings, 'currentLevel' | 'levelSetAt' | 'useTier'>, problems: BaekjoonProblem[], attempts: ProblemAttempt[], solved?: SolvedLevel) {
   const byNumber = new Map(problems.map((p) => [p.number, p]))
-  let level = settings.currentLevel ?? DEFAULT_LEVEL
+  const tiered = usesTier(settings, solved)
+  const since = Date.parse(tiered ? solved!.tierAt : settings.levelSetAt)
+  let level = tiered ? Math.min(solved!.tier!, 30) : settings.currentLevel ?? DEFAULT_LEVEL
   for (const attempt of [...attempts].sort(inOrder)) {
     const problem = byNumber.get(attempt.number)
     const difficulty = problem && levelOf(problem)
-    if (!difficulty || Date.parse(attempt.createdAt) < Date.parse(settings.levelSetAt)) continue
+    if (!difficulty || Date.parse(attempt.createdAt) < since) continue
     const expected = 1 / (1 + 10 ** ((difficulty - level) / 4))
     level = Math.min(30, Math.max(1, level + 1.2 * (RESULTS[attempt.result].score - expected)))
   }
@@ -173,10 +183,10 @@ export interface ProblemChoice extends PlannedProblem { problem: FoundProblem }
 /** 한 번에 물어볼 수 있는 조건의 수. Edge Function의 한도와 같다. */
 const MAX_TYPES_PER_KIND = 4
 
-interface PlanInput { settings: CodingSettings; problems: BaekjoonProblem[]; attempts: ProblemAttempt[]; slots: ProblemSlot[] }
+interface PlanInput { settings: CodingSettings; problems: BaekjoonProblem[]; attempts: ProblemAttempt[]; slots: ProblemSlot[]; solved?: SolvedLevel }
 /** 자리마다 종류, 유형, 난이도를 정한다. 아직 문제는 고르지 않는다. */
-export function planProblems({ settings, problems, attempts, slots }: PlanInput): PlannedProblem[] {
-  const level = estimateLevel(settings, problems, attempts)
+export function planProblems({ settings, problems, attempts, slots, solved }: PlanInput): PlannedProblem[] {
+  const level = estimateLevel(settings, problems, attempts, solved)
   const records = new Map(typeRecords(problems, attempts).map((r) => [r.key, r]))
   const weak = weakTypes([...records.values()]).map((r) => r.key)
   const picked = settings.mode === 'pick' ? settings.tags : settings.mode === 'weak' ? weak : []
@@ -193,7 +203,7 @@ export function planProblems({ settings, problems, attempts, slots }: PlanInput)
   const choose = (kind: ProblemKind) => {
     const range = levelRange(kind, level, settings.targetLevel)
     const near = pool.filter((t) => t.from <= range.high)
-    const tried = kind === 'review' ? near.filter((t) => records.has(t.key)) : []
+    const tried = kind === 'review' ? near.filter((t) => records.has(t.key) || solved?.tagSolved[t.key]) : []
     const open = tried.length ? tried : near.length ? near : pool
     const asked = perKind.get(kind) ?? new Set<string>()
     const options = asked.size >= MAX_TYPES_PER_KIND ? open.filter((t) => asked.has(t.key)) : open
@@ -234,14 +244,35 @@ export function choosePicks(plans: PlannedProblem[], pools: ProblemPool[], known
   })
 }
 
+interface SolveSource { problems: BaekjoonProblem[]; attempts?: ProblemAttempt[]; solves?: ExternalSolve[]; /** 처음 연결한 날 */ startedOn?: string | null }
+/** 날짜마다 푼 문제. 앱과 solved.ac에서 같은 문제를 풀었으면 한 번만 센다. 연결하기 전에 밖에서 푼 문제는 지난 목표 달성이 바뀌지 않게 세지 않는다. */
+export function solvedByDate({ problems, attempts = [], solves = [], startedOn }: SolveSource, from: string, to: string) {
+  const days = new Map<string, Set<number | string>>()
+  const add = (date: string | null, key: number | string) => { if (date && date >= from && date <= to) days.set(date, (days.get(date) ?? new Set()).add(key)) }
+  const counted = (date: string | null) => Boolean(date && startedOn && date >= startedOn)
+  // 직접 푼 날짜를 적은 문제는 그 날짜만 쓴다.
+  const own = new Set(problems.filter((p) => p.solvedOn && !p.solvedSynced).map((p) => p.number))
+  for (const a of attempts) if (a.result !== 'failed') add(a.triedOn, a.number)
+  for (const p of problems) if (!p.solvedSynced || counted(p.solvedOn)) add(p.solvedOn, p.number)
+  for (const s of solves) if (counted(s.solvedOn) && !own.has(s.number ?? -1)) add(s.solvedOn, s.number ?? `${s.problemId}/${s.subId}`)
+  return days
+}
+
+export interface SolvedRecord { key: string; solvedOn: string; problem?: BaekjoonProblem; external?: ExternalSolve }
+/** 전체 풀이 기록. 앱에 있는 문제는 앱의 기록을 쓰고, 나머지는 solved.ac에서 불러온 것이다. 최근에 푼 것부터 */
+export function solvedRecords(problems: BaekjoonProblem[], solves: ExternalSolve[]): SolvedRecord[] {
+  const own = new Set(problems.filter((p) => p.solvedOn).map((p) => p.number))
+  return [
+    ...problems.flatMap((problem) => (problem.solvedOn ? [{ key: String(problem.number), solvedOn: problem.solvedOn, problem }] : [])),
+    ...solves.flatMap((external) => (external.number !== null && own.has(external.number) ? [] : [{ key: `solved-${external.problemId}-${external.subId}`, solvedOn: external.solvedOn, external }])),
+  ].sort((a, b) => b.solvedOn.localeCompare(a.solvedOn) || a.key.localeCompare(b.key))
+}
+
 /** 기간 안의 풀이와 하루 목표를 채운 날. 하루 목표는 지난 값을 저장하지 않아 지금 목표로 센다. */
-export function codingReport({ problems, attempts, goal, from, to, isRest }:
-  { problems: BaekjoonProblem[]; attempts: ProblemAttempt[]; goal: number; from: string; to: string; isRest: (date: string) => boolean }) {
+export function codingReport({ problems, attempts, solves, startedOn, goal, from, to, isRest }:
+  SolveSource & { attempts: ProblemAttempt[]; goal: number; from: string; to: string; isRest: (date: string) => boolean }) {
   const inside = attempts.filter((a) => a.triedOn >= from && a.triedOn <= to)
-  const solved = new Map<string, Set<number>>()
-  const add = (date: string, number: number) => solved.set(date, (solved.get(date) ?? new Set()).add(number))
-  for (const a of inside) if (a.result !== 'failed') add(a.triedOn, a.number)
-  for (const p of problems) if (p.solvedOn && p.solvedOn >= from && p.solvedOn <= to) add(p.solvedOn, p.number)
+  const solved = solvedByDate({ problems, attempts, solves, startedOn }, from, to)
   let days = 0
   let met = 0
   for (let date = from; date <= to; date = addDays(date, 1)) {

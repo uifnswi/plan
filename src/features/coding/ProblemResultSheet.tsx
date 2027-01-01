@@ -3,7 +3,7 @@ import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Field, TextInput } from '@/components/Field'
 import { Sheet } from '@/components/Sheet'
-import { RESULTS } from '@/data/coding'
+import { RESULTS, problemName } from '@/data/coding'
 import { useActiveProject, useAttempts, useRecordProblem, useRemoveAttempt, useSaveProblem, useToday } from '@/data/hooks'
 import type { BaekjoonProblem, ProblemResult, StudyTask } from '@/data/types'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
@@ -20,7 +20,7 @@ export function ProblemResultSheet({ problem, task, onClose }: { problem: Baekjo
   const remove = useRemoveAttempt()
   const save = useSaveProblem()
   const [result, setResult] = useState<ProblemResult | null>(null)
-  const [triedOn, setTriedOn] = useState(task?.doneOn ?? today)
+  const [triedOn, setTriedOn] = useState(task?.doneOn ?? (problem.solvedSynced ? problem.solvedOn! : today))
   const open = task && !task.done ? task : undefined
   const studied = useStudiedSeconds(open ?? null)
   const own = (attempts ?? []).filter((a) => a.number === problem.number).sort((a, b) => b.triedOn.localeCompare(a.triedOn) || b.createdAt.localeCompare(a.createdAt))
@@ -36,7 +36,7 @@ export function ProblemResultSheet({ problem, task, onClose }: { problem: Baekjo
         record.mutate({ number: problem.number, result, triedOn, loggedSeconds: minutes * 60 }, { onSuccess: () => { notify(open ? '결과를 적고 일정을 끝냈어요' : '결과를 적었어요'); onClose() } })
       }}>
         <div className="border-y border-line py-4">
-          <a href={problem.url} target="_blank" rel="noreferrer" className="text-item font-semibold underline underline-offset-4 [overflow-wrap:anywhere]">{problem.number}번 {problem.title}</a>
+          <a href={problem.url} target="_blank" rel="noreferrer" className="text-item font-semibold underline underline-offset-4 [overflow-wrap:anywhere]">{problemName(problem)} {problem.title}</a>
           <p className="text-muted">{problem.difficulty}</p>
         </div>
         <fieldset>
@@ -72,8 +72,8 @@ export function ProblemResultSheet({ problem, task, onClose }: { problem: Baekjo
       )}
       {attempts && !own.length && problem.solvedOn && (
         <div className="mt-8 flex items-center justify-between gap-3 border-y border-line py-3">
-          <p>{shortDate(problem.solvedOn)}에 풀었다고 표시했어요.</p>
-          <Button variant="quiet" className="-mr-3 !px-3" disabled={save.isPending} onClick={() => save.mutate({ number: problem.number, data: { solvedOn: null } }, { onSuccess: onClose })}>완료 취소</Button>
+          <p>{shortDate(problem.solvedOn)}에 {problem.solvedSynced ? '풀었어요. solved.ac에서 불러온 날짜예요.' : '풀었다고 표시했어요.'}</p>
+          {!problem.solvedSynced && <Button variant="quiet" className="-mr-3 !px-3" disabled={save.isPending} onClick={() => save.mutate({ number: problem.number, data: { solvedOn: null } }, { onSuccess: onClose })}>완료 취소</Button>}
         </div>
       )}
     </Sheet>

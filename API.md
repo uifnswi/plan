@@ -40,7 +40,20 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 
 오류 코드: `unauthenticated`(401), `invalid_isbn`·`unsupported_url`(400), `no_public_data`·`playlist_private`(404), `quota`·`busy`(429), `youtube_key_required`·`youtube_key_invalid`(501), `provider_unavailable`(502). 재생목록 n개를 읽으면 YouTube 할당량을 약 `n / 25 + 1` 씁니다.
 
-`POST /functions/v1/solved-problems`도 로그인 세션이 필요합니다. 본문은 `{ "queries": [{ "tag": "dp", "low": 7, "high": 9, "page": 1 }] }`이고 최대 12개입니다. 응답은 `{ pools, reason }`이며 `pools`의 각 항목은 질문에 `problems`(`number`, `title`, `level`, `tags`), `stale`, `savedAt`을 더한 것입니다. 조회하지 못하면 저장한 문제를 `stale: true`로 주고 `reason`에 `key_required`(키 없음), `key_invalid`, `busy`(요청 한도), `unavailable` 중 하나를 씁니다.
+`POST /functions/v1/solved-ac`도 로그인 세션이 필요합니다. 본문의 `action`으로 일을 고릅니다. 끝내지 못하면 `reason`에 이유를 씁니다.
+
+| `action`과 입력 | 결과 |
+|---|---|
+| `search`, `queries: [{ tag, low, high, page }]` 최대 12개 | `{ pools, reason }`. 각 항목은 질문에 `problems`(`number`, `solvedId`, `label`, `link`, `title`, `level`, `tags`), `stale`, `savedAt`을 더한 것입니다. 조회하지 못하면 저장한 문제를 `stale: true`로 줍니다 |
+| `links`, `ids` 최대 20개(solved.ac 문제 번호) | `links: [{ solvedId, label, link }]`. 원본 주소를 아는 것만 줍니다 |
+| `start`, `redirectUri`, `autoSync` | 동의 화면 주소 `url`. `redirectUri`는 `<오리진>/solved/callback`만 받습니다 |
+| `finish`, `code`, `state` | 연결을 저장합니다 |
+| `sync` | `{ more, completed }`. `more`가 참이면 다시 불러 이어서 읽습니다. `completed`는 새로 끝낸 일정 수입니다 |
+| `disconnect` | `{ revoked }`. 받은 것을 지웁니다. `revoked`가 거짓이면 solved.ac에는 알리지 못한 것입니다 |
+
+`reason`은 `key_required`(키 없음), `key_invalid`, `busy`(요청 한도), `unavailable`, `not_connected`, `ended`(연결 만료·해제), `scope`(권한 없음), `invalid_state`(연결 요청 만료) 중 하나이거나 `null`입니다. `sync`가 `ended`나 `scope`를 주면 받은 기록과 토큰은 이미 지워졌습니다.
+
+`solved_accounts`, `solved_solves`는 본인 행을 읽기만 할 수 있고, `solved_settings`는 `autoSync`만 고칠 수 있습니다. `solved_tokens`와 `solved_states`는 서비스 역할만 읽습니다.
 
 `POST /functions/v1/study-push`는 운영자가 설정한 스케줄러 시크릿을 확인하고 발송 후보를 조회합니다. 브라우저 푸시 서비스 응답이 404 또는 410이면 해당 구독을 정리합니다.
 
@@ -61,6 +74,7 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 - `record_problem_result(project_id, problem_number, outcome, tried_on, logged_seconds)`는 풀이 결과(`alone`·`hint`·`solution`·`failed`)를 남기고 연결된 미완료 일정을 끝냅니다. 이미 있는 푼 날짜는 바꾸지 않습니다.
 - `remove_problem_result(attempt_id)`는 결과 하나를 지우고 그 결과가 정한 푼 날짜만 되돌립니다. 일정과 공부 시간은 바꾸지 않습니다.
 - `take_solved_requests(amount)`는 solved.ac 요청 한도에서 `amount`만큼 쓰고, 넘으면 `false`를 반환합니다.
+- `connect_solved_account`, `apply_solved_events`, `forget_solved_account`는 서비스 역할만 실행할 수 있습니다. 차례로 연결을 저장하고, 풀이를 문제와 일정에 반영하고, 연결과 받은 기록을 지웁니다. `apply_solved_events`는 같은 기록을 다시 보내도 결과가 같습니다.
 - `storage_usage()`는 전체 사용량, 본인 사용량, 무료 용량, 파일당 한도를 바이트로 반환합니다. 다른 계정의 파일 정보는 반환하지 않습니다.
 - `unused_material_files()`는 어느 자료에도 연결되지 않고 한 시간이 지난 본인 파일의 경로를 반환합니다. 삭제는 앱이 Storage API로 합니다. SQL로 행만 지우면 파일이 남습니다.
 - `claim_push_notifications`는 서비스 역할만 실행할 수 있습니다. 사용자 시간대의 알림 창을 계산하고, 구독별·이벤트별 중복 발송을 억제합니다.

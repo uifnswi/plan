@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { TYPES, choosePicks, codingReport, estimateLevel, findSlots, levelName, levelRange, parseLevel, pickProblem, planProblems, typeNames, typeRecords, weakTypes, weekKinds } from '../src/data/coding.ts'
+import { TYPES, choosePicks, codingReport, estimateLevel, findSlots, levelName, levelRange, parseLevel, pickProblem, planProblems, problemName, solvedByDate, solvedRecords, tierName, typeNames, typeRecords, weakTypes, weekKinds } from '../src/data/coding.ts'
 
-const settings = (rest = {}) => ({ subjectId: 's', language: 'Python', currentLevel: 8, targetLevel: 14, mode: 'auto', tags: [], minutes: 40, startTime: '19:00', levelSetAt: '2027-01-01T00:00:00Z', ...rest })
+const settings = (rest = {}) => ({ subjectId: 's', language: 'Python', currentLevel: 8, useTier: true, targetLevel: 14, mode: 'auto', tags: [], minutes: 40, startTime: '19:00', levelSetAt: '2027-01-01T00:00:00Z', ...rest })
 const problem = (number, tags, level = 8, rest = {}) => ({ number, title: `p${number}`, difficulty: levelName(level), category: '', url: '', solvedOn: null, level, tags, kind: null, assignedFor: null, taskId: null, ...rest })
 let sequence = 0
 const attempt = (number, result, triedOn = '2027-01-05') => ({ id: String(++sequence), number, result, triedOn, createdAt: `${triedOn}T10:00:${String(sequence % 60).padStart(2, '0')}Z` })
@@ -117,4 +117,35 @@ test('the report counts solved problems and days that met the goal', () => {
   const report = codingReport({ problems, attempts, goal: 1, from: '2027-01-04', to: '2027-01-10', isRest: (d) => d >= '2027-01-09' })
   assert.deepEqual([report.solved, report.days, report.met], [2, 5, 2])
   assert.deepEqual(report.results.map((r) => r.count), [1, 0, 0, 1])
+})
+
+test('the solved.ac tier sets the level until the user turns it off', () => {
+  const solved = { tier: 13, tierAt: '2027-01-04T00:00:00Z', tagSolved: { dp: 5 } }
+  const problems = [problem(1, ['bfs'], 13)]
+  const level = (rest, list = [], account = solved) => estimateLevel(settings(rest), problems, list, account)
+  assert.equal(level(), 13)
+  assert.deepEqual([level({ useTier: false }), level({}, [], null), level({}, [], { ...solved, tier: 0 }), level({}, [], { ...solved, tier: null }), level({}, [], { ...solved, tier: 31 })], [8, 8, 8, 8, 30])
+  assert.ok(level({}, [attempt(1, 'failed')]) < 13)
+  assert.equal(level({}, [attempt(1, 'failed', '2027-01-03')]), 13, 'results before the tier changed are already in it')
+  assert.deepEqual([0, null, 1, 30, 31].map(tierName), ['티어 없음', '티어 없음', '브론즈 V', '루비 I', '마스터'])
+  const slots = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'].map((date) => ({ date, startTime: '19:00' }))
+  const plans = planProblems({ settings: settings({ targetLevel: 20 }), problems: [], attempts: [], slots, solved })
+  assert.deepEqual(plans.find((p) => p.kind === 'fit').query, { ...plans.find((p) => p.kind === 'fit').query, low: 12, high: 14 })
+  assert.equal(plans.find((p) => p.kind === 'review').query.tag, 'dp', 'reviews come from types solved on solved.ac')
+})
+
+test('outside solves count for today once and never change days before connecting', () => {
+  const solve = (number, solvedOn, rest = {}) => ({ problemId: number, subId: '', number, title: `s${number}`, label: null, link: null, level: 5, solvedOn, ...rest })
+  const problems = [problem(1, [], 8, { solvedOn: '2027-01-05' }), problem(2, [], 8, { solvedOn: '2027-01-05', solvedSynced: true }), problem(3, [], 8, { solvedOn: '2026-12-01', solvedSynced: true }), problem(4, [])]
+  const solves = [solve(1, '2027-01-05'), solve(2, '2027-01-05'), solve(3, '2026-12-01'), solve(50, '2027-01-05'), solve(51, '2026-12-01'), solve(null, '2027-01-05', { problemId: 9, subId: 'a', label: 'x 9 a' })]
+  const count = (startedOn) => { const days = solvedByDate({ problems, solves, startedOn }, '2026-12-01', '2027-01-05'); return [days.get('2026-12-01')?.size ?? 0, days.get('2027-01-05')?.size ?? 0] }
+  assert.deepEqual(count('2027-01-05'), [0, 4])
+  assert.deepEqual(count(null), [0, 1])
+  assert.deepEqual(count('2026-11-01'), [2, 4])
+  const report = (rest) => codingReport({ problems, attempts: [], goal: 2, from: '2026-12-01', to: '2027-01-05', isRest: () => false, ...rest })
+  assert.deepEqual([report({ solves, startedOn: '2027-01-05' }).met, report({}).met], [1, 0])
+  // 직접 적은 날짜가 있으면 solved.ac의 다른 날짜로 한 번 더 세지 않는다.
+  assert.equal(solvedByDate({ problems: [problems[0]], solves: [solve(1, '2027-01-04')], startedOn: '2027-01-01' }, '2027-01-01', '2027-01-31').size, 1)
+  assert.deepEqual(solvedRecords(problems, solves).map((r) => r.key), ['1', '2', 'solved-50-', 'solved-9-a', '3', 'solved-51-'])
+  assert.deepEqual([problemName({ number: 1000 }), problemName({ number: 1_000_000_001, label: '정올 1' })], ['1000번', '정올 1'])
 })

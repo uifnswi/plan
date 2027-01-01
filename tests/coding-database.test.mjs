@@ -44,7 +44,7 @@ test('problem recommendation keeps old problems and links schedules, results and
   await db.exec(await readFile(new URL(files[last], folder), 'utf8'))
   await db.exec('set role authenticated')
   assert.deepEqual(await rows(`select ${oldFields} from baekjoon_problems order by number`), before, 'old problems and solved dates stay')
-  assert.deepEqual(await one('select level,tags,kind,"assignedFor","taskId" from baekjoon_problems where number = 1000'), { level: null, tags: [], kind: null, assignedFor: null, taskId: null })
+  assert.deepEqual(await one('select level,tags,kind,"assignedFor","taskId","solvedId",label,link from baekjoon_problems where number = 1000'), { level: null, tags: [], kind: null, assignedFor: null, taskId: null, solvedId: null, label: null, link: null })
 
   // 설정: 실력을 바꿀 때만 기준 시각이 바뀐다.
   const save = (rest = {}) => {
@@ -71,6 +71,7 @@ test('problem recommendation keeps old problems and links schedules, results and
   for (const bad of [
     [entry(2000, day(1), '19:00'), entry(1000, day(1), '20:00')], [entry(2000, day(1), '19:00'), entry(2000, day(1), '20:00')],
     [entry(2000, day(1), '19:00'), entry(2001, day(1), '19:20')], [entry(2000, day(3), '19:00')], [entry(2000, day(90), '19:00')], [], {},
+    [entry(1_000_000_005, day(1), '19:00')], [entry(2000, day(1), '19:00', { label: 'x 1', link: 'https://x.example' })], [entry(1_000_000_005, day(1), '19:00', { label: 'x 1', link: 'javascript:x' })],
     [entry(2000, day(1), '19:00', { kind: 'hard' })], [entry(2000, day(1), '19:00', { level: 31 })],
   ]) await assert.rejects(assign(bad))
   assert.deepEqual(await counts(), start, 'a rejected assignment leaves nothing behind')
@@ -79,6 +80,9 @@ test('problem recommendation keeps old problems and links schedules, results and
   assert.deepEqual(linked[0], { number: 2000, title: '백준 2000번 문제 2000', scope: '실버 III, Python', plannedMinutes: 40, same: true })
   assert.equal(linked.length, 3)
   await assert.rejects(assign([entry(2000, day(5), '19:00')]), /already assigned/)
+  // 백준이 아닌 문제는 원본 사이트의 이름과 주소를 쓴다.
+  await assign([entry(1_000_000_005, day(6), '19:00', { solvedId: 5, label: '정올 1234', link: 'https://jungol.example/1234' })])
+  assert.deepEqual(await one('select p.url, t.title from baekjoon_problems p join study_tasks t on t.id = p."taskId" where p.number = 1000000005'), { url: 'https://jungol.example/1234', title: '정올 1234 문제 1000000005' })
 
   // 결과: 재던 타이머를 멈추고 일정을 끝낸다.
   const record = (number, outcome, on = today, seconds = 0) => db.query('select record_problem_result($1,$2,$3,$4,$5)', [projectId, number, outcome, on, seconds])

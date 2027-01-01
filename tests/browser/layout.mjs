@@ -71,9 +71,12 @@ const tables = {
     { id: 'c', projectId: 'project', subjectId: null, startedAt: null, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-12)}T01:00:00Z` },
   ],
   baekjoon_problems: Array.from({ length: 30 }, (_, i) => ({ number: 30_000 + i, title: i % 2 ? LONG : UNBROKEN, difficulty: '플래티넘 V', category: LONG, url: 'https://www.acmicpc.net/problem/1000', solvedOn: i % 3 ? null : today,
-    level: i % 2 ? 18 : null, tags: ['dp', 'bfs', 'shortest_path'], kind: ['fit', 'review', 'stretch', null][i % 4], assignedFor: i % 4 === 3 ? null : today, taskId: i % 4 === 3 ? null : `task-${i}` })),
-  coding_settings: [{ subjectId: 'subject-0', language: UNBROKEN.slice(0, 30), currentLevel: null, targetLevel: 20, mode: 'pick', tags: ['dp', 'bfs'], minutes: 40, startTime: '19:00', levelSetAt: `${day(-30)}T00:00:00Z` }],
+    solvedId: null, label: i % 7 === 2 ? UNBROKEN.slice(0, 80) : null, link: null, solvedSynced: i % 2 === 0, level: i % 2 ? 18 : null, tags: ['dp', 'bfs', 'shortest_path'], kind: ['fit', 'review', 'stretch', null][i % 4], assignedFor: i % 4 === 3 ? null : today, taskId: i % 4 === 3 ? null : `task-${i}` })),
+  coding_settings: [{ subjectId: 'subject-0', language: UNBROKEN.slice(0, 30), currentLevel: null, targetLevel: 20, mode: 'pick', tags: ['dp', 'bfs'], useTier: true, minutes: 40, startTime: '19:00', levelSetAt: `${day(-30)}T00:00:00Z` }],
   baekjoon_attempts: Array.from({ length: 20 }, (_, i) => ({ id: `attempt-${i}`, number: 30_000 + i, result: ['alone', 'hint', 'solution', 'failed'][i % 4], triedOn: day(-(i % 5)), taskId: null, createdAt: `${day(-(i % 5))}T01:00:00Z` })),
+  solved_accounts: [{ handle: UNBROKEN.slice(0, 64), tier: 31, tierAt: `${day(-3)}T00:00:00Z`, rating: 3_000, solvedCount: 12_345, tagSolved: { dp: 300 }, syncedAt: `${day(-1)}T01:00:00Z` }],
+  solved_settings: [{ autoSync: false, startedOn: day(-20) }],
+  solved_solves: Array.from({ length: 30 }, (_, i) => ({ problemId: 50_000 + i, subId: '', number: 1_000_050_000 + i, title: i % 2 ? LONG : UNBROKEN, label: UNBROKEN.slice(0, 80), link: i % 2 ? 'https://example.com/1' : null, level: i, solvedOn: day(-i) })),
   push_subscriptions: [{ daily_time: '08:30:00', weekly: true }],
 }
 async function open(browser, viewport, signedIn = true) {
@@ -88,7 +91,7 @@ async function open(browser, viewport, signedIn = true) {
     const name = url.pathname.split('/').at(-1)
     if (name === 'user') return route.fulfill({ json: user, headers })
     if (name === 'storage_usage') return route.fulfill({ json: { usedBytes: 900_000_000, ownBytes: 900_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 }, headers })
-    if (name === 'solved-problems') return route.fulfill({ json: { reason: 'unavailable', pools: request.postDataJSON().queries.map((q, n) => ({ ...q, stale: true, savedAt: `${day(-9)}T00:00:00Z`, problems: Array.from({ length: 12 }, (_, i) => ({ number: 40_000 + n * 100 + i, title: i % 2 ? LONG : UNBROKEN, level: q.low, tags: [q.tag] })) })) }, headers })
+    if (name === 'solved-ac') return route.fulfill({ json: { reason: 'unavailable', pools: request.postDataJSON().queries.map((q, n) => ({ ...q, stale: true, savedAt: `${day(-9)}T00:00:00Z`, problems: Array.from({ length: 12 }, (_, i) => ({ number: 40_000 + n * 100 + i, solvedId: 40_000 + n * 100 + i, label: null, link: null, title: i % 2 ? LONG : UNBROKEN, level: q.low, tags: [q.tag] })) })) }, headers })
     let rows = tables[name] ?? []
     const id = url.searchParams.get('id')
     if (id?.startsWith('eq.')) rows = rows.filter((row) => row.id === id.slice(3))
@@ -267,11 +270,13 @@ async function run(browser, size) {
       await button(/강의 수정$/).click(); await inDialog('library lessons editor')
       await button('자료 추가').click(); await inDialog('library new', true)
       await button('보관한 과목', true).click(); await check('library archived')
-      await button('코딩테스트', true).click(); await page.getByText('30000번').waitFor(); await check('library coding')
+      await button('코딩테스트', true).click(); await page.getByText('30000번').first().waitFor(); await check('library coding')
       await button('문제 등록').click(); await inDialog('library problem')
       await button('학습 설정 바꾸기').click(); await page.locator('dialog[open] summary').first().click().catch(() => {}); await inDialog('coding settings', true)
       await button(/번 결과 적기$/).click(); await inDialog('coding result', true)
-      await button(/번 풀이 완료$/).click(); await inDialog('coding solved')
+      await button(/번 풀이 기록$/).click(); await inDialog('coding solved')
+      await button('연결 관리').click(); await button('연결 끊기', true).click(); await inDialog('coding connection', true)
+      await button('20문제 더 보기').click(); await check('library coding history')
       await button('문제 추천받기').click(); await inDialog('coding recommend', true)
       await button('문제 추천받기').click(); await button('추천받기', true).click(); await page.locator('dialog[open] ol > li').first().waitFor()
       for (const types of await page.locator('dialog[open]').getByRole('button', { name: /유형 보기$/ }).all()) await types.click().catch(() => {})
@@ -305,6 +310,7 @@ async function run(browser, size) {
       await button(/공부할 일정/).click(); await page.waitForTimeout(80)
       note('focus picker', await measure(page, '.picker:popover-open')); note('focus picker', await reachable(page, '.picker:popover-open'))
     },
+    async privacy() { await go('/privacy'); await page.getByText('solved.ac 계정을 연결하면').waitFor(); await check('privacy') },
     async missing() { await page.goto(`${origin}/nowhere`); await page.locator('h1').waitFor(); await check('missing') },
   }
   for (const [name, screen] of Object.entries(screens)) {

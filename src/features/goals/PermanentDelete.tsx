@@ -33,7 +33,7 @@ function Confirm({ kind, name, subjectId, archived, pending, onDelete, onCancel 
     ['공부 시간과 타이머 기록', duration(scope.studiedSeconds / 60)],
     ['자료와 학습 진도', `${scope.materials}개`],
     ['올린 파일', `${scope.files}개`],
-    ...(subjectId ? [] : [['백준 문제와 풀이 기록', `${scope.problems}개`]]),
+    ...(subjectId ? [] : [['코딩테스트 문제와 풀이 기록', `${scope.problems}개`]]),
   ]
   return (
     <form

@@ -121,6 +121,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | HiddenTypes | 풀기 전에 숨긴 알고리즘 유형. "유형 보기"를 누른 문제만 보여 준다. 추천한 문제의 유형을 쓰는 곳에는 모두 이것을 쓴다(`src/features/coding`) |
 | ProblemResultSheet | 풀이 결과 네 가지와 푼 날, 공부한 시간(`src/features/coding`) |
 | TypeList | 유형마다 이름, 성공률 막대, 푼 횟수. 막대는 코딩테스트 과목 색 하나만 쓴다(`src/features/coding`) |
+| SolvedConnection | solved.ac 연결 상태, 티어, 마지막 동기화 시각, 동기화 버튼. 연결 창은 불러오는 것과 쓰는 곳을 먼저 보여 준다. solved.ac 로고와 티어 색은 쓰지 않는다(`src/features/coding`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |

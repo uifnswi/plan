@@ -1,6 +1,7 @@
 /** solved.ac 공식 API v4의 문제 검색. 명세: https://backstage.solved.ac/developer/docs */
 export interface ProblemQuery { tag: string; low: number; high: number; page: number }
-export interface FoundProblem { number: number; title: string; level: number; tags: string[] }
+/** number는 백준 번호. 백준에 없는 문제는 OTHER_JUDGE에 solved.ac 번호를 더한 값이고 label이 있다. link는 원본을 조회한 다음에 채운다. */
+export interface FoundProblem { number: number; solvedId: number; label: string | null; link: string | null; title: string; level: number; tags: string[] }
 export interface ProblemPool extends ProblemQuery {
   problems: FoundProblem[]
   /** 지금 조회하지 못해 전에 저장한 문제를 준다. */
@@ -8,13 +9,14 @@ export interface ProblemPool extends ProblemQuery {
   savedAt: string | null
 }
 export type Reason = 'key_required' | 'key_invalid' | 'busy' | 'unavailable'
+export const OTHER_JUDGE = 1_000_000_000
 
 /** 운영자가 권한 캐시 시간. 지난 결과는 조회에 실패했을 때만 쓴다. */
 export const FRESH_MS = 5 * 60_000
 export const MAX_QUERIES = 12
 
 const code = (level: number) => `${'bsgpdr'[Math.floor((level - 1) / 5)]}${5 - ((level - 1) % 5)}`
-const whole = (value: unknown, low: number, high: number): value is number => Number.isInteger(value) && Number(value) >= low && Number(value) <= high
+export const whole = (value: unknown, low: number, high: number): value is number => Number.isInteger(value) && Number(value) >= low && Number(value) <= high
 
 export function readQueries(input: unknown): ProblemQuery[] | null {
   const list = input && typeof input === 'object' ? (input as { queries?: unknown }).queries : null
@@ -28,23 +30,52 @@ export const cacheKey = ({ tag, low, high, page }: ProblemQuery) => `solved4:${t
 /** 사용자 토큰 없는 검색은 100자, 8항까지다. 많이 풀린 문제부터 준다. */
 export function searchUrl({ tag, low, high, page }: ProblemQuery) {
   const url = new URL('https://solved.ac/api/v4/problems')
-  url.search = new URLSearchParams({ q: `tag:${tag} tier:${code(low)}..${code(high)} oj:boj`, sort: 'solved', direction: 'desc', page: String(page) }).toString()
+  url.search = new URLSearchParams({ q: `tag:${tag} tier:${code(low)}..${code(high)}`, sort: 'solved', direction: 'desc', page: String(page) }).toString()
   return url
 }
 
-const object = (input: unknown): Record<string, unknown> => input && typeof input === 'object' ? input as Record<string, unknown> : {}
-const objects = (input: unknown) => Array.isArray(input) ? input.map(object) : []
+export const object = (input: unknown): Record<string, unknown> => input && typeof input === 'object' ? input as Record<string, unknown> : {}
+export const objects = (input: unknown) => Array.isArray(input) ? input.map(object) : []
 
-/** 모르는 검색 조건은 오류 없이 무시되므로, 받은 문제가 조건에 맞는지 다시 본다. 한국어 제목이 있는 백준 문제만 남긴다. */
+/** 어느 사이트의 문제인지 정한다. 백준에 있으면 백준을 쓴다. 하위 문제는 번호 하나로 나타낼 수 없어 null */
+export function identify(item: Record<string, unknown>) {
+  const judges = objects(item.judgeIds)
+  const boj = judges.find((judge) => judge.ojId === 'boj' && !judge.subId)
+  const number = Number(boj?.problemId)
+  if (!whole(item.problemId, 1, 1_000_000_000) || item.subId) return null
+  if (whole(number, 1, OTHER_JUDGE - 1)) return { number, solvedId: item.problemId, label: null, judge: 'boj' }
+  const other = judges.find((judge) => typeof judge.ojId === 'string' && judge.ojId && judge.ojId !== 'boj')
+  if (!other) return null
+  return { number: OTHER_JUDGE + item.problemId, solvedId: item.problemId, label: `${other.ojId} ${other.problemId}`.slice(0, 80), judge: String(other.ojId) }
+}
+/** 그 사이트의 한국어 제목, 다른 사이트의 한국어 제목 순서로 고른다. */
+export function koreanTitle(item: Record<string, unknown>, judge?: string) {
+  const titles = objects(item.titles).filter((t) => t.language === 'ko' && typeof t.title === 'string' && t.title.trim())
+  const title = (titles.find((t) => t.ojId === judge) ?? titles[0])?.title
+  return typeof title === 'string' ? title.trim().slice(0, 300) : null
+}
+
+/** 모르는 검색 조건은 오류 없이 무시되므로, 받은 문제가 조건에 맞는지 다시 본다. 한국어 제목이 있고 아직 풀지 않은 문제만 남긴다. */
 export function readProblems(payload: unknown, query: Pick<ProblemQuery, 'low' | 'high'> & { tag?: string }): FoundProblem[] {
   return objects(object(payload).problems).flatMap((item) => {
-    const number = Number(objects(item.judgeIds).find((judge) => judge.ojId === 'boj')?.problemId)
-    const title = objects(item.titles).find((t) => t.ojId === 'boj' && t.language === 'ko')?.title
+    const id = identify(item)
+    const title = koreanTitle(item, id?.judge)
     const tags = objects(item.tags).filter((t) => t.isMeta !== true).map((t) => t.key).filter((key): key is string => typeof key === 'string').slice(0, 40)
-    if (!whole(number, 1, 999_999_999) || typeof title !== 'string' || !title.trim() || item.isStandard === false) return []
+    if (!id || !title || item.isStandard === false || item.userStatus === 'solved') return []
     if (!whole(item.level, query.low, query.high) || (query.tag && !tags.includes(query.tag))) return []
-    return [{ number, title: title.trim().slice(0, 300), level: item.level, tags }]
+    return [{ number: id.number, solvedId: id.solvedId, label: id.label, link: null, title, level: item.level, tags }]
   })
+}
+
+export interface ProblemLink { solvedId: number; label: string; link: string }
+/** 문제 하나를 조회한 결과에서 원본 사이트의 이름과 주소를 읽는다. */
+export function readLink(payload: unknown, solvedId: number): ProblemLink | null {
+  const item = object(payload)
+  if (item.problemId !== solvedId) return null
+  const judge = identify(item)?.judge
+  const links = objects(item.ojLinks).filter((l) => typeof l.url === 'string' && /^https:\/\/\S+$/.test(l.url) && l.url.length <= 500 && URL.canParse(l.url))
+  const found = links.find((l) => l.ojId === judge) ?? links[0]
+  return found ? { solvedId, label: `${found.ojName ?? found.ojId} ${found.nativeProblemId}`.slice(0, 80), link: String(found.url) } : null
 }
 
 export class SolvedError extends Error {

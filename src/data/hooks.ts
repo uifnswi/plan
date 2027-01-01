@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
+import { queryOptions, useIsMutating, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
@@ -10,7 +10,7 @@ import type { EventChange, EventTarget, TaskChange, TaskTarget } from './repeats
 import type { UploadOptions } from './repository'
 import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
-  CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, StudyTask, Subject,
+  CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, SolvedSync, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
@@ -461,6 +461,36 @@ export function useAssignProblems() {
   return useSave((entries: ProblemAssignment[]) => repository.assignProblems(project.id, entries), ['baekjoon', 'tasks', 'subjects', 'report', 'plan-history'],
     '일정에 넣지 못해 아무것도 바꾸지 않았어요. 그사이 달라진 일정이 있을 수 있으니 다시 추천받아 주세요.')
 }
+export const useFindLinks = () => useMutation({ networkMode: 'always', mutationFn: (ids: number[]) => repository.findProblemLinks(ids) })
+
+/** 연결한 solved.ac 계정. 연결하지 않았으면 data가 null이다. */
+export const useSolvedAccount = () => useQuery(read(['solved-account'], () => repository.getSolvedAccount()))
+export const useExternalSolves = () => useQuery(read(['solved-account', 'solves'], () => repository.listExternalSolves()))
+/** 연결하면 동의 화면으로 옮겨 간다. 결과는 부르는 화면이 알린다. */
+export const useStartSolved = () => useMutation({ networkMode: 'always', mutationFn: (v: { redirectUri: string; autoSync: boolean }) => repository.startSolvedConnect(v.redirectUri, v.autoSync) })
+/** solved.ac 기록이 바뀌면 함께 새로 읽을 것 */
+const solvedKeys = ['solved-account', 'baekjoon', 'coding-attempts', 'tasks', 'subjects', 'report', 'running-timer', 'timer-records']
+const syncKey = ['sync-solved']
+/** 오래된 기록까지 이어서 불러온다. 한꺼번에 묻지 않도록 횟수를 정해 두고, 남으면 다음에 이어진다. */
+export function useSyncSolved() {
+  const client = useQueryClient()
+  const sync = useMutation({
+    mutationKey: syncKey, networkMode: 'always',
+    mutationFn: async (): Promise<SolvedSync> => {
+      let completed = 0
+      for (let round = 0; ; round++) {
+        const now = await repository.syncSolved()
+        completed += now.completed ?? 0
+        if (now.reason || !now.more || round >= 6) return { ...now, completed }
+      }
+    },
+    onSettled: () => Promise.all(solvedKeys.map((key) => client.invalidateQueries({ queryKey: [key] }))),
+  })
+  return { ...sync, busy: useIsMutating({ mutationKey: syncKey }) > 0 }
+}
+export const useSolvedAutoSync = () => useSave((on: boolean) => repository.setSolvedAutoSync(on), ['solved-account'])
+export const useDisconnectSolved = () =>
+  useSave(() => repository.disconnectSolved(), solvedKeys, '연결을 끊지 못했어요. 아무것도 지우지 않았으니 다시 시도해 주세요.')
 export function useRecordProblem() {
   const project = useActiveProject()
   return useSave((v: { number: number; result: ProblemResult; triedOn: string; loggedSeconds: number }) =>

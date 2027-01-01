@@ -45,4 +45,4 @@ const rows: [number: number, title: string, level: number, tags: string][] = [
   [2252, '줄 세우기', 13, 'topological_sorting'],
   [2042, '구간 합 구하기', 15, 'segtree'],
 ]
-export const catalog: FoundProblem[] = rows.map(([number, title, level, tags]) => ({ number, title, level, tags: tags.split(',') }))
+export const catalog: FoundProblem[] = rows.map(([number, title, level, tags]) => ({ number, solvedId: null, label: null, link: null, title, level, tags: tags.split(',') }))

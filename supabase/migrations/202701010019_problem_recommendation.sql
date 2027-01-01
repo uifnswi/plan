@@ -1,12 +1,24 @@
 -- 코딩테스트 문제 추천: 학습 설정, 배정한 문제의 일정 연결, 풀이 기록, solved.ac 요청 제한.
 -- 기존 문제에는 비어 있는 열만 더한다. 번호, 제목, 난이도, 유형, 푼 날짜는 바꾸지 않는다.
+-- number는 백준 번호다. 백준에 없는 문제는 10억에 solved.ac 번호를 더한 값을 쓰고, 이름표와 원본 주소를 label과 link에 적는다.
+-- url은 저장한 값이 아니라 계산하는 열이라 지우고 다시 만들어도 기존 문제의 주소가 같다.
 alter table public.baekjoon_problems
+  drop constraint baekjoon_problems_number_check,
+  add constraint baekjoon_problems_number_check check (number between 1 and 2100000000),
+  add column "solvedId" integer check ("solvedId" > 0),
+  add column label text check (length(trim(label)) between 1 and 80),
+  add column link text check (link ~ '^https://[^[:space:]]+$' and length(link) <= 500),
+  add constraint baekjoon_problems_source check (case when number < 1000000000 then label is null and link is null else label is not null and link is not null end),
+  -- 일정에 넣은 시각. 그 전에 푼 기록으로는 일정을 끝내지 않는다.
+  add column "assignedAt" timestamptz,
   add column level integer check (level between 1 and 30),
   add column tags text[] not null default '{}' check (cardinality(tags) <= 40),
   add column kind text check (kind in ('review','fit','stretch')),
   add column "assignedFor" date,
   add column "taskId" uuid,
   add constraint baekjoon_problems_task foreign key (owner,"taskId") references public.study_tasks(owner,id) on delete set null ("taskId");
+alter table public.baekjoon_problems drop column url;
+alter table public.baekjoon_problems add column url text generated always as (coalesce(link, 'https://www.acmicpc.net/problem/' || number::text)) stored;
 create unique index baekjoon_problems_one_task on public.baekjoon_problems(owner,"taskId") where "taskId" is not null;
 
 create table public.coding_settings (
@@ -16,6 +28,8 @@ create table public.coding_settings (
   language text not null check (length(trim(language)) between 1 and 30),
   -- 모르면 null. 1은 브론즈 V, 30은 루비 I
   "currentLevel" integer check ("currentLevel" between 1 and 30),
+  -- solved.ac를 연결했으면 그 티어를 현재 실력으로 쓴다.
+  "useTier" boolean not null default true,
   "targetLevel" integer not null check ("targetLevel" between 1 and 30),
   mode text not null default 'auto' check (mode in ('auto','weak','pick')),
   tags text[] not null default '{}' check (cardinality(tags) <= 40),
@@ -66,7 +80,7 @@ grant select on public.baekjoon_attempts to authenticated;
 create policy own_baekjoon_attempts on public.baekjoon_attempts for select to authenticated using (owner = (select auth.uid()));
 
 -- 확인한 문제를 일정과 함께 저장한다. 하나라도 넣을 수 없으면 모두 되돌린다.
--- entries: number, title, difficulty, category, level, tags, kind와 일정의 subjectId, date, startTime, plannedMinutes, scope
+-- entries: number, solvedId, label, link, title, difficulty, category, level, tags, kind와 일정의 subjectId, date, startTime, plannedMinutes, scope
 create function public.assign_problems(project_id uuid, entries jsonb)
 returns void language plpgsql security invoker set search_path = ''
 as $$
@@ -88,12 +102,12 @@ begin
   perform public.apply_study_plan(project_id, (
     select jsonb_agg(jsonb_build_object(
       'subjectId', e->>'subjectId', 'date', e->>'date', 'startTime', e->>'startTime', 'plannedMinutes', (e->>'plannedMinutes')::integer,
-      'title', left('백준 ' || (e->>'number') || '번 ' || (e->>'title'), 200), 'scope', e->>'scope'
+      'title', left(coalesce(e->>'label', '백준 ' || (e->>'number') || '번') || ' ' || (e->>'title'), 200), 'scope', e->>'scope'
     )) from jsonb_array_elements(entries) e
   ), 1440, first_day, last_day);
 
-  insert into public.baekjoon_problems ("projectId",number,title,difficulty,category,level,tags,kind,"assignedFor","taskId")
-  select project_id, (e->>'number')::integer, e->>'title', e->>'difficulty', e->>'category', (e->>'level')::integer,
+  insert into public.baekjoon_problems ("projectId",number,"solvedId",label,link,"assignedAt",title,difficulty,category,level,tags,kind,"assignedFor","taskId")
+  select project_id, (e->>'number')::integer, (e->>'solvedId')::integer, e->>'label', e->>'link', now(), e->>'title', e->>'difficulty', e->>'category', (e->>'level')::integer,
     array(select jsonb_array_elements_text(e->'tags')), e->>'kind', t.date, t.id
   from jsonb_array_elements(entries) e
   -- 시간이 겹치는 일정은 위에서 거절되므로 과목, 날짜, 시각이 같은 일정은 방금 만든 것뿐이다.

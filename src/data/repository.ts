@@ -3,7 +3,7 @@ import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type { EventChange, EventTarget, RepeatGuards, TaskChange, TaskTarget } from './repeats'
 import type {
-  Account, AiConnection, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
+  Account, AiConnection, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem, ExternalSolve, ProblemLink, SolvedAccount, SolvedReason, SolvedSync,
   PlanProposal, ProblemAssignment, ProblemAttempt, ProblemQuery, ProblemResult, ProblemSearch, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
 } from './types'
 
@@ -86,7 +86,7 @@ export interface PlannerRepository {
   saveProblem(projectId: string, data: Partial<Pick<BaekjoonProblem, 'number' | 'title' | 'difficulty' | 'category' | 'solvedOn'>>, number?: number): Promise<void>
   /** 풀이 기록도 함께 지운다. 연결된 일정은 남긴다. */
   deleteProblem(projectId: string, number: number): Promise<void>
-  /** 모든 프로젝트에 있는 문제 번호. 추천에서 뺀다. */
+  /** 모든 프로젝트에 있거나 solved.ac에서 푼 문제 번호. 추천에서 뺀다. */
   listKnownProblems(): Promise<number[]>
   listAttempts(projectId: string): Promise<ProblemAttempt[]>
   /** 아직 정하지 않았으면 null */
@@ -94,6 +94,19 @@ export interface PlannerRepository {
   saveCodingSettings(projectId: string, settings: Omit<CodingSettings, 'levelSetAt'>, dailyGoal: number): Promise<void>
   /** solved.ac에서 조건에 맞는 문제를 찾는다. 조회하지 못하면 전에 저장한 문제를 준다. */
   findProblems(queries: ProblemQuery[]): Promise<ProblemSearch>
+  /** 백준이 아닌 문제의 원본 주소를 찾는다. 찾지 못한 것은 빠진다. */
+  findProblemLinks(solvedIds: number[]): Promise<ProblemLink[]>
+  /** 연결하지 않았으면 null */
+  getSolvedAccount(): Promise<SolvedAccount | null>
+  listExternalSolves(): Promise<ExternalSolve[]>
+  /** solved.ac의 동의 화면 주소를 받는다. 돌아오면 finishSolvedConnect로 마친다. */
+  startSolvedConnect(redirectUri: string, autoSync: boolean): Promise<{ reason: SolvedReason | null; url?: string }>
+  finishSolvedConnect(code: string, state: string): Promise<{ reason: SolvedReason | null }>
+  /** more가 true이면 이어서 다시 부른다. */
+  syncSolved(): Promise<SolvedSync>
+  setSolvedAutoSync(on: boolean): Promise<void>
+  /** solved.ac에서 받은 것과 토큰을 지운다. 일정, 직접 적은 기록, 공부 시간은 남는다. revoked가 false이면 solved.ac 쪽 연결은 끊지 못했다. */
+  disconnectSolved(): Promise<{ revoked: boolean }>
   /** 문제와 일정을 함께 만든다. 하나라도 넣을 수 없으면 하나도 만들지 않는다. */
   assignProblems(projectId: string, entries: ProblemAssignment[]): Promise<void>
   /** 풀이 결과를 남기고 연결된 일정을 끝낸다. 이미 있는 푼 날짜는 바꾸지 않는다. */

@@ -81,7 +81,7 @@ async function example(origin, width) {
   await inside('5문제 일정에 넣기').waitFor()
   await inside('닫기').click()
   await closed()
-  await page.getByText('등록한 문제가 없어요.').waitFor()
+  await page.getByText('오늘 일정에 넣은 추천 문제가 없어요.').waitFor()
 
   await button('문제 추천받기').click()
   await inside('추천받기').click()
@@ -150,7 +150,7 @@ async function account(origin) {
     subjects: [{ id: 'subject', projectId: 'project', name: '코딩테스트', goal: '', currentLevel: '', examDate: null, priority: 1, minimumFrequency: '', note: '', color: 'lilac', shape: 'hexagon', archivedAt: null }],
     planner_settings: [{ current_project: 'project', notifications: {}, restWeekdays: [], restDates: [] }],
     baekjoon_problems: [old],
-    coding_settings: [{ subjectId: 'subject', language: 'Python', currentLevel: 8, targetLevel: 12, mode: 'pick', tags: ['dp'], minutes: 40, startTime: '19:00', levelSetAt: `${now}T00:00:00Z` }],
+    coding_settings: [{ subjectId: 'subject', language: 'Python', currentLevel: 8, targetLevel: 12, mode: 'pick', tags: ['dp'], useTier: true, minutes: 40, startTime: '19:00', levelSetAt: `${now}T00:00:00Z` }],
   }
   const calls = []
   let search = { reason: 'key_required', problems: [] }
@@ -162,8 +162,9 @@ async function account(origin) {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const name = url.pathname.split('/').at(-1)
     if (name === 'user') return route.fulfill({ json: user, headers })
-    if (name === 'solved-problems') {
-      const { queries } = request.postDataJSON()
+    if (name === 'solved-ac') {
+      const { action, queries } = request.postDataJSON()
+      assert.equal(action, 'search')
       return route.fulfill({ json: { reason: search.reason, pools: queries.map((q) => ({ ...q, problems: search.problems.filter((p) => p.level >= q.low && p.level <= q.high), stale: Boolean(search.reason), savedAt: search.problems.length ? '2026-12-20T00:00:00Z' : null })) }, headers })
     }
     if (url.pathname.includes('/rpc/')) {
@@ -179,7 +180,8 @@ async function account(origin) {
   const { dialog, button, inside, shot } = tools(page, 390)
   await page.goto(`${origin}/library`)
   await button('코딩테스트').click()
-  await button('1000번 풀이 완료').waitFor()
+  await button('1000번 풀이 기록').waitFor()
+  await page.getByText('solved.ac 연결 안 됨').waitFor()
   await page.getByText('브론즈 V · 수학').waitFor()
 
   // 키가 없고 저장한 문제도 없으면 연결되지 않았다고 말한다.
@@ -211,7 +213,7 @@ async function account(origin) {
     assert.deepEqual([date, startTime], [now, '19:00'])
   }
   // 예전에 표시한 완료는 풀이 결과 없이도 그대로 보인다.
-  await button('1000번 풀이 완료').click()
+  await button('1000번 풀이 기록').click()
   await dialog.getByText('풀었다고 표시했어요', { exact: false }).waitFor()
   await dialog.getByRole('radio', { name: /혼자 해결/ }).check()
   await inside('결과 적기').click()
@@ -220,13 +222,185 @@ async function account(origin) {
   await context.close()
 }
 
+/** solved.ac 연결부터 해제까지. solved.ac와 Edge Function은 대체 응답이다. */
+async function connection(origin, width) {
+  const uid = '00000000-0000-0000-0000-000000000001'
+  const user = { id: uid, email: 'test@example.test', user_metadata: { name: '테스트' } }
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const expiry = Math.floor(Date.now() / 1000) + 3600
+  const session = { access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: uid, exp: expiry })}.x`, refresh_token: 'x', expires_at: expiry, expires_in: 3600, token_type: 'bearer', user }
+  const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Asia/Seoul', serviceWorkers: 'block', reducedMotion: 'reduce' })
+  const now = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date())
+  const assigned = { number: 2000, solvedId: 2000, label: null, link: null, title: '추천한 문제', difficulty: '실버 III', category: '동적 계획법', url: 'https://www.acmicpc.net/problem/2000', solvedOn: null, solvedSynced: false, level: 8, tags: ['dp'], kind: 'fit', assignedFor: now, taskId: null }
+  const tables = {
+    projects: [{ id: 'project', name: '계획', startDate: '2026-01-01', endDate: '2028-12-31', status: 'active', autoReplan: false, dailyProblemMinimum: 3 }],
+    subjects: [{ id: 'subject', projectId: 'project', name: '코딩테스트', goal: '', currentLevel: '', examDate: null, priority: 1, minimumFrequency: '', note: '', color: 'lilac', shape: 'hexagon', archivedAt: null }],
+    planner_settings: [{ current_project: 'project', notifications: {}, restWeekdays: [], restDates: [] }],
+    baekjoon_problems: [assigned],
+    coding_settings: [{ subjectId: 'subject', language: 'Python', currentLevel: 3, targetLevel: 20, mode: 'auto', tags: [], useTier: true, minutes: 40, startTime: '19:00', levelSetAt: `${now}T00:00:00Z` }],
+    solved_accounts: [], solved_settings: [], solved_solves: [],
+  }
+  const calls = []
+  let ends = false
+  const answer = (body) => {
+    calls.push(body)
+    if (body.action === 'start') return { reason: null, url: 'https://solved.ac/oauth/authorize?state=state-1' }
+    if (body.action === 'finish') {
+      tables.solved_accounts = [{ handle: 'tester', tier: null, tierAt: `${now}T00:00:00Z`, rating: null, solvedCount: null, tagSolved: {}, syncedAt: null }]
+      tables.solved_settings = [{ autoSync: calls.findLast((c) => c.action === 'start').autoSync, startedOn: now }]
+      return { reason: null }
+    }
+    if (body.action === 'sync') {
+      if (ends) { tables.solved_accounts = []; tables.solved_solves = []; return { reason: 'ended' } }
+      Object.assign(tables.solved_accounts[0], { tier: 12, rating: 1234, solvedCount: 321, syncedAt: new Date().toISOString() })
+      tables.solved_solves = [
+        { problemId: 2000, subId: '', number: 2000, title: '추천한 문제', label: null, link: null, level: 8, solvedOn: now },
+        { problemId: 31_000, subId: '', number: 1_000_031_000, title: '다른 사이트 문제', label: '정올 1234', link: 'https://jungol.co.kr/problem/1234', level: 9, solvedOn: now },
+        { problemId: 1003, subId: '', number: 1003, title: '예전에 푼 문제', label: null, link: null, level: 9, solvedOn: '2025-03-02' },
+      ]
+      tables.baekjoon_problems = [{ ...assigned, solvedOn: now, solvedSynced: true }]
+      return { reason: null, more: false, completed: 1 }
+    }
+    if (body.action === 'disconnect') {
+      tables.solved_accounts = []; tables.solved_solves = []; tables.solved_settings[0].autoSync = false
+      tables.baekjoon_problems = [assigned]
+      return { reason: null, revoked: true }
+    }
+    throw new Error(`unexpected action ${body.action}`)
+  }
+  await context.route(/^https:\/\/solved\.ac\//, (route) => route.fulfill({ contentType: 'text/html', body: `<script>location.replace('${origin}/solved/callback?code=code-1&state=state-1')</script>` }))
+  await context.route(/planner-coding-test\.supabase\.co/, (route) => {
+    const request = route.request()
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Allow-Headers': 'authorization,apikey,content-type,x-client-info,prefer,accept-profile,content-profile,x-supabase-api-version' }
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const name = new URL(request.url()).pathname.split('/').at(-1)
+    if (name === 'user') return route.fulfill({ json: user, headers })
+    if (name === 'solved-ac') return route.fulfill({ json: answer(request.postDataJSON()), headers })
+    if (request.method() === 'PATCH') { assert.equal(name, 'solved_settings'); Object.assign(tables[name][0], request.postDataJSON()) }
+    const rows = tables[name] ?? []
+    return route.fulfill({ json: request.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? null : rows, headers })
+  })
+  await context.addInitScript((value) => localStorage.setItem('sb-planner-coding-test-auth-token', value), JSON.stringify(session))
+  const page = await context.newPage()
+  page.setDefaultTimeout(8_000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const { dialog, button, inside, closed, shot } = tools(page, width)
+  const synced = () => calls.filter((c) => c.action === 'sync').length
+
+  await page.goto(`${origin}/library`)
+  await button('코딩테스트').click()
+  await page.getByText('오늘 0문제 해결').waitFor()
+  await button('solved.ac 연결').click()
+  assert.equal(await dialog.getByRole('switch', { name: '자동 동기화' }).getAttribute('aria-checked') ?? String(await dialog.getByRole('switch', { name: '자동 동기화' }).isChecked()), 'false', 'auto sync starts off')
+  await shot('connect')
+  await inside('동의하고 solved.ac로 이동하기').click()
+
+  // 돌아오면 한 번 불러오고, 인증 코드는 주소에 남지 않는다.
+  await page.getByText('tester, 골드 IV').waitFor()
+  assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/library')
+  assert.deepEqual(calls.map((c) => c.action), ['start', 'finish', 'sync'])
+  assert.deepEqual(calls[0], { action: 'start', redirectUri: `${origin}/solved/callback`, autoSync: false })
+  assert.deepEqual(calls[1], { action: 'finish', code: 'code-1', state: 'state-1' })
+  await page.getByText('기록을 불러오고 일정 1개를 끝냈어요.').waitFor()
+  await page.getByText(/^마지막 동기화 /).waitFor()
+  await page.getByText('레이팅 1,234, solved.ac에서 321문제 해결').waitFor()
+  await page.getByText(/solved\.ac 티어\(골드 IV\)에서 시작해요/).waitFor()
+
+  // 밖에서 푼 문제도 오늘 목표에 들어가고, 같은 문제는 한 번만 보인다.
+  await page.getByText('오늘 2문제 해결').waitFor()
+  const today = page.getByRole('region', { name: '오늘의 추천 문제' })
+  const history = page.getByRole('region', { name: /^전체 풀이 기록 3문제/ })
+  assert.deepEqual(await today.getByRole('link').allTextContents(), ['2000번 추천한 문제'])
+  assert.deepEqual((await history.getByRole('link').allTextContents()).sort(), ['1003번 예전에 푼 문제', '2000번 추천한 문제', '정올 1234 다른 사이트 문제'])
+  assert.equal(await history.getByRole('link', { name: /정올 1234/ }).getAttribute('href'), 'https://jungol.co.kr/problem/1234')
+  await shot('connected')
+  await button('지금 동기화').click()
+  await page.waitForFunction(() => !document.body.innerText.includes('불러오는 중이에요'))
+  assert.equal(synced(), 2)
+  assert.equal(await history.getByRole('link').count(), 3)
+
+  // 자동 동기화를 끈 동안에는 새로고침해도 불러오지 않는다.
+  const reopen = async () => { await page.goto(`${origin}/library`); await button('코딩테스트').click(); await page.getByText('tester, 골드 IV').waitFor(); await page.waitForTimeout(400) }
+  tables.solved_accounts[0].syncedAt = '2026-12-01T00:00:00Z'
+  await page.reload()
+  await page.getByText('tester, 골드 IV').waitFor()
+  await page.waitForTimeout(400)
+  await reopen()
+  assert.equal(synced(), 2)
+  await button('연결 관리').click()
+  await dialog.getByRole('switch', { name: '자동 동기화' }).click()
+  await page.getByText(/자동 동기화 켜짐/).waitFor()
+  await shot('manage')
+  await inside('닫기').click()
+  await closed()
+  await reopen()
+  assert.equal(synced(), 3, 'auto sync runs when the screen opens')
+  await reopen()
+  assert.equal(synced(), 3, 'and not again within five minutes')
+
+  // 티어를 실력으로 쓸지 직접 고른다.
+  await button('학습 설정 바꾸기').click()
+  assert.equal(await dialog.getByRole('checkbox', { name: /solved\.ac 티어를 현재 실력으로 쓰기/ }).isChecked(), true)
+  await shot('tier-setting')
+  await inside('닫기').click()
+  await closed()
+
+  // 끊으면 불러온 것이 화면에서도 사라지고 배정한 문제는 남는다.
+  await button('연결 관리').click()
+  await inside('연결 끊기').click()
+  await shot('disconnect')
+  await inside('연결 끊고 지우기').click()
+  await page.getByText('연결을 끊고 불러온 기록을 지웠어요.').first().waitFor()
+  await closed()
+  await page.getByText('solved.ac 연결 안 됨').waitFor()
+  await page.getByText('오늘 0문제 해결').waitFor()
+  assert.equal(await page.getByText('정올 1234').count(), 0)
+  await today.getByRole('link', { name: '2000번 추천한 문제' }).waitFor()
+
+  // 만료된 연결은 끝났다고 알린다. 동의를 취소하면 연결하지 않는다.
+  await button('solved.ac 연결').click()
+  await dialog.getByRole('switch', { name: '자동 동기화' }).click()
+  await inside('동의하고 solved.ac로 이동하기').click()
+  await page.getByText(/자동 동기화 켜짐/).waitFor()
+  assert.equal(calls.filter((c) => c.action === 'start').at(-1).autoSync, true)
+  ends = true
+  await button('지금 동기화').click()
+  await page.getByText(/solved\.ac 연결이 끝나 불러온 기록을 지웠어요/).waitFor()
+  await page.getByText('solved.ac 연결 안 됨').waitFor()
+  const before = calls.length
+  await page.goto(`${origin}/solved/callback?error=access_denied`)
+  await page.getByText('solved.ac 연결을 취소했어요.').waitFor()
+  await button('코딩테스트로 돌아가기').click()
+  await page.getByText('solved.ac 연결 안 됨').waitFor()
+  assert.equal(calls.length, before)
+  assert.deepEqual(errors, [])
+  await context.close()
+}
+
+/** 처리방침은 로그인하지 않아도 열린다. */
+async function privacy(origin) {
+  for (const width of [390, 820, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
+    page.setDefaultTimeout(8_000)
+    await page.goto(`${origin}/`)
+    await page.getByRole('link', { name: '개인정보 처리방침' }).click()
+    await page.getByRole('heading', { name: '개인정보 처리방침' }).waitFor()
+    await page.goto(`${origin}/privacy`)
+    await page.getByRole('heading', { name: 'solved.ac 계정을 연결하면' }).waitFor()
+    await tools(page, width).shot('privacy')
+    await page.close()
+  }
+}
+
 try {
   const mock = await serve('mock', 0)
   const server = await serve('supabase', 1)
   browser = await chromium.launch({ channel: process.env.PLANNER_CHROME_CHANNEL || 'chrome', headless: true })
-  const done = await Promise.allSettled([...[390, 820, 1440].map((width) => example(mock, width)), account(server)])
+  const done = await Promise.allSettled([...[390, 820, 1440].map((width) => example(mock, width)), account(server), ...[390, 820, 1440].map((width) => connection(server, width)), privacy(server)])
   for (const result of done) if (result.status === 'rejected') throw result.reason
   console.log('ok   recommendation, replacement, hidden types, results and saved problems (390, 820, 1440px)')
+  console.log('ok   solved.ac connect, sync, outside solves, disconnect and public privacy page (fixture API)')
 } finally {
   await browser?.close()
   await Promise.all(servers.map((s) => new Promise((resolve) => s.httpServer.close(resolve))))

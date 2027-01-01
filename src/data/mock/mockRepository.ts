@@ -32,7 +32,7 @@ let problems: (BaekjoonProblem & { projectId: string })[] = []
 let attempts: (ProblemAttempt & { projectId: string; setSolved: boolean })[] = []
 const codingSettings = new Map<string, CodingSettings>()
 const problemOf = (projectId: string, number: number) => problems.find((p) => p.projectId === projectId && p.number === number)
-const blank = { solvedOn: null, level: null, tags: [], kind: null, assignedFor: null, taskId: null }
+const blank = { solvedOn: null, solvedSynced: false, solvedId: null, label: null, link: null, level: null, tags: [], kind: null, assignedFor: null, taskId: null }
 const problemUrl = (number: number) => `https://www.acmicpc.net/problem/${number}`
 const files = new Map<string, File>()
 const places = new Map<string, ViewingPlace[]>()
@@ -233,12 +233,21 @@ export const mockRepository: PlannerRepository = {
     reason: null,
     pools: queries.map((q) => ({ ...q, stale: false, savedAt: null, problems: q.page > 1 ? [] : catalog.filter((p) => p.tags.includes(q.tag) && p.level >= q.low && p.level <= q.high) })),
   }),
+  // 예시에서는 계정을 연결할 수 없다. 연결된 것처럼 보여 주지 않는다.
+  findProblemLinks: () => reply([]),
+  getSolvedAccount: () => reply(null),
+  listExternalSolves: () => reply([]),
+  startSolvedConnect: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  finishSolvedConnect: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  syncSolved: () => reply({ reason: 'not_connected' }),
+  setSolvedAutoSync: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  disconnectSolved: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
   assignProblems: (projectId, entries) => {
     if (entries.some((e) => problems.some((p) => p.number === e.number))) return Promise.reject(new Error('이미 배정한 문제'))
     for (const { subjectId, date, startTime, plannedMinutes, scope, ...problem } of entries) {
       const taskId = newId('task')
-      db.tasks.push({ id: taskId, subjectId, date, startTime, plannedMinutes, scope, title: `백준 ${problem.number}번 ${problem.title}`, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 })
-      problems.push({ ...blank, ...problem, projectId, url: problemUrl(problem.number), assignedFor: date, taskId })
+      db.tasks.push({ id: taskId, subjectId, date, startTime, plannedMinutes, scope, title: `${problem.label ?? `백준 ${problem.number}번`} ${problem.title}`, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 })
+      problems.push({ ...blank, ...problem, projectId, url: problem.link ?? problemUrl(problem.number), assignedFor: date, taskId })
     }
     return reply(undefined)
   },
@@ -274,7 +283,7 @@ export const mockRepository: PlannerRepository = {
   getExportSource: () => reply({
     currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,
     fixedEvents: db.fixedEvents, materials: db.materials, problems, attempts: attempts.map(({ setSolved: _setSolved, ...a }) => a),
-    codingSettings: [...codingSettings].map(([projectId, s]) => ({ ...s, projectId })), sessions: [], kept, archivePeriods, settings: db.settings,
+    codingSettings: [...codingSettings].map(([projectId, s]) => ({ ...s, projectId })), externalSolves: [], sessions: [], kept, archivePeriods, settings: db.settings,
   }),
 
   getSettings: () => reply(db.settings),

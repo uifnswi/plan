@@ -146,7 +146,7 @@ try {
   await page.getByRole('button', { name: '1000번 결과 적기' }).click()
   await page.getByRole('radio', { name: /혼자 해결/ }).check()
   await page.getByRole('dialog').getByRole('button', { name: '결과 적기', exact: true }).click()
-  await page.getByRole('button', { name: '1000번 풀이 완료' }).waitFor()
+  await page.getByRole('button', { name: '1000번 풀이 기록' }).waitFor()
   assert.equal(problems[0].solvedOn, now)
   console.log('Chromium mobile viewport: auth gate, offline reload and reconnect, and Baekjoon registration and completion passed (fixture API).')
 } finally {

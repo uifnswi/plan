@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
 import { ShapeGlyph } from '@/components/SubjectShape'
@@ -70,6 +70,7 @@ export function AuthPage() {
           {problem && <p className={`mt-4 ${problem === 'server' ? 'rounded-xl bg-butter px-4 py-3' : 'text-danger'}`}>{problems[problem]}</p>}
         </div>
         {isMock && <ButtonLink to={routes.today.path} variant="quiet" className="mt-6 -ml-5 self-start underline underline-offset-4">로그인하지 않고 예시로 둘러보기</ButtonLink>}
+        <Link to={routes.privacy.path} className="mt-8 self-start py-2 text-caption text-muted underline underline-offset-4">개인정보 처리방침</Link>
       </div>
     </main>
   )

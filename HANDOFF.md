@@ -14,14 +14,15 @@
 - 과목별 최소 학습 빈도([#21](https://github.com/uifnswi/plan/issues/21))와 지난 기간 리포트·보관 이력([#17](https://github.com/uifnswi/plan/issues/17))은 2027-01-01에 배포했다. 운영 번들을 대체 응답으로 열어 확인했고, 로그인한 운영 계정에서는 확인이 남아 있다. 과목이나 프로젝트를 보관하고 다시 활성화했을 때 `archive_periods`에 이력이 남는지도 이때 본다. 집계 규칙과 한계는 [ARCHITECTURE.md](ARCHITECTURE.md)의 "지난 기간 리포트"에 있다.
 - 후속 작업: 직접 옮긴 일정의 지난 달성률([#24](https://github.com/uifnswi/plan/issues/24)), 지난 목표·쉬는 날·자료 진도의 이력([#25](https://github.com/uifnswi/plan/issues/25)), 동시에 돌릴 때 가끔 실패하는 강의 재생 테스트([#26](https://github.com/uifnswi/plan/issues/26))
 
-## 코딩테스트 문제 추천 (#33)
+## 코딩테스트 추천과 solved.ac 계정 연결 (#33)
 
-브랜치 `feat/33-problem-recommendation`에 구현했다. **운영에는 아직 아무것도 적용하지 않았다.** 마이그레이션 019를 화면보다 먼저 적용해야 한다. 순서는 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"에 있다.
+브랜치 `feat/33-problem-recommendation`([PR #34](https://github.com/uifnswi/plan/pull/34))에 구현했다. **운영에는 아직 아무것도 적용하지 않았다.** 마이그레이션 019와 020을 화면보다 먼저 적용해야 한다. 순서와 앱 등록은 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"과 "solved.ac 계정 연결"에 있다.
 
-- solved.ac의 예전 API v3는 끝났고 공식 v4는 앱 등록이 필요하다. 명세와 요청 한도는 확인했다.
-- **확인하지 못한 것**: 앱 키가 없어 v4를 실제로 불러 보지 못했다. 응답을 읽는 코드는 공개 명세로 만든 대체 응답으로만 검사했다. 개발자 약관과 이용약관은 자동 접근이 막혀 읽지 못했으므로 운영자가 앱을 등록할 때 읽어야 한다. Edge Function도 Deno에서 실행해 보지 않았다.
-- 규칙, RPC, 권한, 롤백은 단위 테스트와 내장 DB로, 화면은 예시 데이터와 대체 응답으로 확인했다.
-- **한계**: 추천한 뒤 solved.ac의 난이도나 유형이 바뀌어도 저장한 값은 그대로다. 백준에서 실제로 맞혔는지는 확인하지 않고 사용자가 적은 결과를 쓴다. 사용 언어는 일정의 범위에 적을 뿐, 언어로 문제를 거르지 않는다.
+- 사용자가 solved.ac 개발자 약관 원문을 확인했고 제4~8조를 지키라고 했다. 공식 API v4와 공식 OAuth만 쓴다.
+- **확인하지 못한 것**: 앱 키가 없어 v4와 OAuth를 실제로 불러 보지 못했다. 공개 명세로 만든 대체 응답으로만 검사했다. 연결하기 전의 풀이가 모두 오는지, 그 날짜가 맞는지는 명세에 없다. Edge Function도 Deno에서 실행해 보지 않았다.
+- 규칙, 토큰 갱신, 권한, 중복, 해제는 단위 테스트와 내장 DB로, 화면은 예시 데이터와 대체 응답으로 확인했다.
+- **남은 설정**: 앱 등록과 리디렉션 주소, Supabase Secrets 2개, 처리방침의 공개 연락처 `VITE_PRIVACY_CONTACT`.
+- **한계**: solved.ac가 푼 즉시 알려 주지 않아 동기화해야 반영된다. 추천한 뒤 난이도나 유형이 바뀌어도 저장한 값은 그대로다. 사용 언어로 문제를 거르지 않는다. solved.ac에서 먼저 연결을 끊으면 다음 동기화 때 지워진다.
 
 ## 반복 일정의 일괄 수정·삭제 (#30)
 

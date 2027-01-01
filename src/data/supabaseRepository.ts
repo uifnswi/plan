@@ -10,7 +10,7 @@ import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
 import type {
-  ArchivePeriod, BaekjoonProblem, CodingSettings, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemSearch, Project, Settings, StudyTask, Subject,
+  ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
 } from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
@@ -20,9 +20,10 @@ const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '
 const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked,repeatId'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
-const problemFields = 'number,title,difficulty,category,url,solvedOn,level,tags,kind,assignedFor,taskId'
+const problemFields = 'number,solvedId,label,link,title,difficulty,category,url,solvedOn,solvedSynced,level,tags,kind,assignedFor,taskId'
+const solveFields = 'problemId,subId,number,title,label,link,level,solvedOn'
 const attemptFields = 'id,number,result,triedOn,createdAt'
-const codingFields = 'subjectId,language,currentLevel,targetLevel,mode,tags,minutes,startTime,levelSetAt'
+const codingFields = 'subjectId,language,currentLevel,useTier,targetLevel,mode,tags,minutes,startTime,levelSetAt'
 const archiveFields = 'id,projectId,subjectId,startedAt,endedAt,recordedAt'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape,archivedAt'
@@ -38,6 +39,13 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
     rows.push(...next)
     if (next.length < 500) return rows
   }
+}
+
+/** solved.ac 요청은 모두 이 함수를 거친다. 로그인한 계정의 토큰만 서버가 쓴다. */
+async function solvedAc<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().functions.invoke<T>('solved-ac', { body })
+  if (error || !data) throw new Error('solved.ac에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.')
+  return data
 }
 
 const restDay = (settings: Settings) => (date: string) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date))
@@ -252,7 +260,8 @@ export const supabaseRepository: PlannerRepository = {
   },
   async listKnownProblems() {
     const rows = await page<{ number: number }>((from, to) => db().from('baekjoon_problems').select('number').order('projectId').order('number').range(from, to))
-    return rows.map((row) => row.number)
+    const solved = await page<{ number: number }>((from, to) => db().from('solved_solves').select('number').not('number', 'is', null).not('solvedOn', 'is', null).order('number').range(from, to))
+    return [...rows, ...solved].map((row) => row.number)
   },
   listAttempts: (projectId) => page<ProblemAttempt>((from, to) => db().from('baekjoon_attempts').select(attemptFields).eq('projectId', projectId)
     .order('createdAt').order('id').range(from, to)),
@@ -264,9 +273,29 @@ export const supabaseRepository: PlannerRepository = {
     await supabaseRepository.updateProject(projectId, { dailyProblemMinimum })
   },
   async findProblems(queries) {
-    const { data, error } = await db().functions.invoke<ProblemSearch>('solved-problems', { body: { queries } })
-    if (error || !data) throw new Error('문제를 조회하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.')
-    return data
+    return solvedAc<ProblemSearch>({ action: 'search', queries })
+  },
+  findProblemLinks: async (ids) => (await solvedAc<{ links?: ProblemLink[] }>({ action: 'links', ids })).links ?? [],
+  async getSolvedAccount() {
+    const [account, settings] = await Promise.all([
+      db().from('solved_accounts').select('handle,tier,tierAt,rating,solvedCount,tagSolved,syncedAt').maybeSingle(),
+      db().from('solved_settings').select('autoSync,startedOn').maybeSingle(),
+    ])
+    const [found, own] = [result(account), result(settings)]
+    return found && own ? { ...found, ...own } as SolvedAccount : null
+  },
+  listExternalSolves: () => page<ExternalSolve>((from, to) => db().from('solved_solves').select(solveFields).not('solvedOn', 'is', null)
+    .order('solvedOn', { ascending: false }).order('problemId').order('subId').range(from, to)),
+  startSolvedConnect: (redirectUri, autoSync) => solvedAc<{ reason: SolvedReason | null; url?: string }>({ action: 'start', redirectUri, autoSync }),
+  finishSolvedConnect: (code, state) => solvedAc<{ reason: SolvedReason | null }>({ action: 'finish', code, state }),
+  syncSolved: () => solvedAc<SolvedSync>({ action: 'sync' }),
+  async setSolvedAutoSync(autoSync) {
+    result(await db().from('solved_settings').update({ autoSync }).eq('owner', await owner()).select('autoSync').single())
+  },
+  async disconnectSolved() {
+    const { reason, revoked } = await solvedAc<{ reason: SolvedReason | null; revoked?: boolean }>({ action: 'disconnect' })
+    if (reason) throw new Error(reason)
+    return { revoked: revoked === true }
   },
   async assignProblems(projectId, entries) {
     result(await db().rpc('assign_problems', { project_id: projectId, entries }))
@@ -303,7 +332,7 @@ export const supabaseRepository: PlannerRepository = {
     return subjects.map((s) => weekOf(s, studied.get(s.id), today(), restDay(settings)))
   },
   async getExportSource() {
-    const [projects, subjects, tasks, fixedEvents, materials, problems, attempts, codingSettings, sessions, kept, archivePeriods, settings, current] = await Promise.all([
+    const [projects, subjects, tasks, fixedEvents, materials, problems, attempts, codingSettings, sessions, kept, archivePeriods, settings, current, externalSolves] = await Promise.all([
       supabaseRepository.listProjects(),
       page<Omit<Subject, 'progress'>>((from, to) => db().from('subjects').select(subjectFields).order('id').range(from, to)),
       page((from, to) => db().from('study_tasks').select(taskFields).order('date').order('startTime').order('id').range(from, to)),
@@ -319,10 +348,11 @@ export const supabaseRepository: PlannerRepository = {
       listArchivePeriods(),
       supabaseRepository.getSettings(),
       db().from('planner_settings').select('current_project').maybeSingle(),
+      supabaseRepository.listExternalSolves(),
     ])
     return {
       currentProjectId: result(current)?.current_project ?? null,
-      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, attempts, codingSettings, sessions, kept, archivePeriods, settings,
+      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, attempts, codingSettings, externalSolves, sessions, kept, archivePeriods, settings,
     }
   },
   async getSettings() {
