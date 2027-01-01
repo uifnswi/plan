@@ -60,7 +60,7 @@ try {
     await page.getByRole('region', { name: '토익', exact: true }).waitFor()
     await shot('library')
     await go('/report')
-    await page.getByRole('listitem').filter({ hasText: '토익 보관함' }).waitFor()
+    for (const part of ['과목별 시간', '학습 빈도']) await page.getByRole('region', { name: part }).getByRole('listitem').filter({ hasText: '토익 보관함' }).waitFor()
     await shot('report')
     await go('/calendar')
     const events = page.locator('main').getByText(/Part \d/)

@@ -1,6 +1,6 @@
 /** 내보낼 파일의 내용과 규칙. 화면과 저장소가 함께 쓴다. 적어 둔 항목만 넣고, 계정과 인증 정보는 넣지 않는다. */
 import { doneIds, progressOf } from './progress.ts'
-import type { BaekjoonProblem, FixedEvent, KeptRecord, Material, MaterialContent, Project, Settings, StudyTask, Subject } from './types'
+import type { ArchivePeriod, BaekjoonProblem, FixedEvent, KeptRecord, Material, MaterialContent, Project, Settings, StudyTask, Subject } from './types'
 
 export interface ExportSession {
   id: string
@@ -25,6 +25,8 @@ export interface ExportSource {
   sessions: ExportSession[]
   /** 지운 일정에 남은 공부 기록 */
   kept: KeptRecord[]
+  /** 과목과 프로젝트를 보관했던 기간 */
+  archivePeriods: ArchivePeriod[]
   settings: Settings
 }
 
@@ -50,7 +52,7 @@ function exportContent(content: MaterialContent | null) {
 }
 
 export function buildExport(source: ExportSource, exportedAt: string) {
-  const { currentProjectId, projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, settings } = source
+  const { currentProjectId, projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, archivePeriods, settings } = source
   return {
     format: 'study-planner-export',
     version: 1,
@@ -74,6 +76,7 @@ export function buildExport(source: ExportSource, exportedAt: string) {
     baekjoonProblems: problems,
     timerSessions: sessions,
     deletedTaskRecords: kept,
+    archivePeriods,
     settings: { currentProjectId, notifications: settings.notifications, restWeekdays: settings.restWeekdays, restDates: settings.restDates },
   }
 }

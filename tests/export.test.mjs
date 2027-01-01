@@ -33,6 +33,7 @@ const source = {
     ...task, id: 'deleted', title: '지운 공부', date: '2027-01-05', studiedSeconds: 90, deletedAt: at(12, 0),
     sessions: [{ id: 'e', kind: 'study', startedAt: new Date(2027, 0, 5, 9, 0).toISOString(), endedAt: new Date(2027, 0, 5, 9, 1).toISOString(), creditedSeconds: null }],
   }],
+  archivePeriods: [{ id: 'z', projectId: null, subjectId: 's', startedAt: '2027-01-02T00:00:00Z', endedAt: '2027-01-03T00:00:00Z', recordedAt: '2027-01-02T00:00:00Z' }],
   settings: { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [0], restDates: [] },
 }
 
@@ -46,6 +47,7 @@ test('the JSON export keeps study data and progress without account or secret va
   assert.equal(data.timerSessions.length, 4)
   assert.equal(data.deletedTaskRecords[0].sessions.length, 1)
   assert.equal(data.baekjoonProblems.length, 1)
+  assert.deepEqual(data.archivePeriods, source.archivePeriods)
   assert.deepEqual(data.settings.restWeekdays, [0])
   const text = JSON.stringify(data)
   assert.ok(!text.includes('LEAK'))

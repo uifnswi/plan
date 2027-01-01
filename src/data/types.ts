@@ -145,19 +145,52 @@ export interface Settings {
 
 export interface Account { id?: string; name: string; email: string }
 
-export type ReportRange = 'day' | 'week' | 'month'
+/** 과목이나 프로젝트를 보관했던 기간. projectId와 subjectId 가운데 하나만 있다. */
+export interface ArchivePeriod {
+  id: string
+  projectId: string | null
+  subjectId: SubjectId | null
+  /** 보관한 시각. 이력을 저장하기 전에 보관해서 모르면 null이고, 그때는 recordedAt부터 보관 중이었다는 것만 안다. */
+  startedAt: string | null
+  /** 다시 활성화한 시각. 아직 보관 중이면 null */
+  endedAt: string | null
+  recordedAt: string
+}
+/** 자동 재조정이 옮기기 전의 날짜와 시각 */
+export interface PlanMove { id: string; date: string; time: string }
+
+export type ReportRange = 'day' | 'week' | 'month' | 'custom'
+/** from과 to를 모두 포함한다. */
+export interface ReportPeriod { range: ReportRange; from: string; to: string }
 export interface TimePair { plannedMinutes: number; studiedMinutes: number }
-export interface Report {
-  from: string
-  to: string
-  buckets: ({ label: string; isNow: boolean } & TimePair)[]
+export interface Report extends ReportPeriod {
+  /** 집계한 마지막 날. 기간이 아직 끝나지 않았으면 오늘 */
+  until: string
+  /** 오늘이 들어 있는 기간 */
+  isNow: boolean
+  /** 막대 하나의 길이. part는 오전, 오후, 저녁 */
+  step: 'part' | 'day' | 'week' | 'month'
+  buckets: ({ label: string; name: string; isNow: boolean } & TimePair)[]
   bySubject: ({ subjectId: SubjectId } & TimePair)[]
-  /** 기간 시작부터 오늘까지. 아직 오지 않은 날의 계획은 넣지 않는다. */
+  /** 기간 시작부터 until까지. 아직 오지 않은 날의 계획은 넣지 않는다. */
   soFar: TimePair & { taskCount: number; doneCount: number }
-  /** 바로 앞 기간의 같은 시점까지 공부한 시간 */
+  /** 바로 앞 기간에 공부한 시간. 기간이 아직 끝나지 않았으면 같은 시점까지 */
   previousStudiedMinutes: number
+  /** until까지 이어서 공부한 날 */
   streakDays: number
+  /** until까지 14일 */
   recentDays: ({ date: string; rest: boolean } & TimePair)[]
+  frequency: {
+    subjectId: SubjectId
+    /** 기간 안에서 공부한 날 수 */
+    studiedDays: number
+    /** 일간과 주간에서 그날이 들어 있는 한 주 */
+    week: WeeklyFrequency | null
+    /** 기간 안에 온전히 들어 있고 이미 끝난 주 가운데 목표와 비교할 수 있는 주와 채운 주 */
+    weeks: { total: number; met: number }
+  }[]
+  /** 이 기간과 겹치는 보관 기간. subjectId가 null이면 프로젝트 전체, to가 null이면 아직 보관 중이다. */
+  archives: { subjectId: SubjectId | null; from: string; to: string | null; startKnown: boolean }[]
 }
 
 /** 한 과목이 한 주(월요일~일요일)에 공부한 날과 최소 학습 빈도 */

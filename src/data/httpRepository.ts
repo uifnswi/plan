@@ -66,7 +66,7 @@ export const httpRepository: PlannerRepository = {
   getStorageUsage: async () => null,
   getExportSource: () => request('/export'),
 
-  getReport: (p, range) => request(`/projects/${id(p)}/report${query({ range })}`),
+  getReport: (p, { range, from, to }) => request(`/projects/${id(p)}/report${query({ range, from, to })}`),
   getWeeklyFrequency: (p) => request(`/projects/${id(p)}/weekly-frequency`),
 
   getSettings: () => request('/settings'),

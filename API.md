@@ -9,6 +9,7 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 | `planner_settings` | 본인 계정의 현재 프로젝트와 휴식일, 알림 선택 조회 및 부분 저장 |
 | `study_sessions`, `plan_revisions` | 본인 기록 조회. 서버 RPC에서 작성 |
 | `deleted_task_records` | 본인 기록 조회. 공부 시간이나 타이머 기록이 있는 `study_tasks`를 지우면 DB 트리거가 작성. 과목이나 프로젝트를 지우면 함께 삭제 |
+| `archive_periods` | 과목이나 프로젝트를 보관했던 기간. 본인 기록 조회만 가능하고 DB 트리거가 작성. `startedAt`이 null이면 시작을 모르고 `recordedAt`에 보관 중이었다는 것만 안다. `endedAt`이 null이면 아직 보관 중. 과목이나 프로젝트를 지우면 함께 삭제 |
 | `viewing_places` | 마지막으로 보던 곳. 본인 기록 조회만 가능하고 RPC `save_viewing_place(material_id, viewed_item, viewed_place, age_ms)`로 저장. `item`은 `pdf`(쪽) 또는 `video:{영상 ID}`(초). `age_ms`는 본 지 지난 시간이며 서버 시각으로 바꿔 비교하고, 저장된 것보다 오래된 기록은 무시. 자료를 지우면 함께 삭제 |
 | `baekjoon_problems` | 본인 프로젝트의 번호별 CRUD. 공식 링크는 번호에서 생성 |
 | `push_subscriptions` | 본인 브라우저 구독과 현지 시간대, 지정 시간, 주간 안내 설정 |
@@ -20,7 +21,7 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 
 ## 내보내기
 
-`getExportSource()`는 모든 프로젝트의 과목, 일정, 고정 일정, 자료 정보, 백준 문제, 타이머 기록과 설정을 본인 권한으로 읽습니다. 하나라도 읽지 못하면 파일을 만들지 않습니다. `src/data/exportData.ts`가 JSON(`format: study-planner-export`, `version: 1`)과 CSV를 만듭니다. 계정 정보, 푸시 구독, 서버 파일 경로는 넣지 않고 주소의 인증 값은 뺍니다. 직접 적은 글은 검사하지 않습니다. 원본 파일은 `getMaterialFile`로 하나씩 받습니다. 복원 기능은 없습니다.
+`getExportSource()`는 모든 프로젝트의 과목, 일정, 고정 일정, 자료 정보, 백준 문제, 타이머 기록, 보관 이력과 설정을 본인 권한으로 읽습니다. 하나라도 읽지 못하면 파일을 만들지 않습니다. `src/data/exportData.ts`가 JSON(`format: study-planner-export`, `version: 1`)과 CSV를 만듭니다. 계정 정보, 푸시 구독, 서버 파일 경로는 넣지 않고 주소의 인증 값은 뺍니다. 직접 적은 글은 검사하지 않습니다. 원본 파일은 `getMaterialFile`로 하나씩 받습니다. 복원 기능은 없습니다.
 
 ## Edge Function
 
