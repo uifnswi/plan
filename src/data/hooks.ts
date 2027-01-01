@@ -10,7 +10,7 @@ import type { EventChange, EventTarget, TaskChange, TaskTarget } from './repeats
 import type { UploadOptions } from './repository'
 import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
-  CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, SolvedSync, StudyTask, Subject,
+  AiPlanRequest, AiPlanStatus, CodingSettings, FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, ProblemAssignment, ProblemQuery, ProblemResult, Project, ReportPeriod, Settings, SolvedSync, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
@@ -525,6 +525,26 @@ export function useUpdateSettings() {
       notify('설정을 저장하지 못했어요. 다시 시도해 주세요.')
       return client.invalidateQueries({ queryKey: ['settings'] })
     },
+  })
+}
+
+const aiPlanStatus = read(['ai-plan-status'], () => repository.getAiPlanStatus())
+/** 화면을 막지 않고 따로 읽는다. */
+export const useAiPlanStatus = () => useQuery({ ...aiPlanStatus, retry: false }).data
+export function useCreateAiPlan() {
+  const project = useActiveProject()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (request: AiPlanRequest) => repository.createAiPlan(project.id, request),
+    onSuccess: ({ used }) => { if (used !== undefined) client.setQueryData<AiPlanStatus>(aiPlanStatus.queryKey, { reason: null, used }) },
+  })
+}
+export function useSaveAiPlan() {
+  const project = useActiveProject()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { request: AiPlanRequest; entries: NewTask[] }) => repository.saveAiPlan(project.id, v.request, v.entries),
+    onSuccess: () => Promise.all(['tasks', 'report', 'subjects', 'plan-history'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
   })
 }
 

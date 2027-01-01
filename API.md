@@ -82,3 +82,15 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 ## 무결성
 
 마이그레이션에서 본인 행만 접근하는 RLS와 소유자를 포함한 외래키를 확인할 수 있습니다. 계정 삭제는 소유 데이터 행을 연쇄 삭제하고, 프로젝트 삭제는 과목, 일정, 자료 메타데이터와 프로젝트 이력을 삭제합니다. 자료 삭제는 일정의 자료 연결을 비웁니다. 과목·일정 조회와 계정별 일정·이력 조회에 복합 인덱스를 사용합니다. 세션의 부분 고유 인덱스는 계정당 실행 중인 타이머를 하나로 제한합니다.
+
+## AI 학습 계획
+
+Edge Function `study-plan`은 로그인한 사용자의 `POST`만 받습니다. 인증하지 않으면 401, 형식이 틀리면 400이고, 그 밖의 실패는 200과 `reason`으로 답합니다.
+
+| `action` | 보내는 값 | 받는 값 |
+|---|---|---|
+| `status` | 없음 | `reason`, `used`(오늘 쓴 비율 0~1) |
+| `create` | `projectId`, `today`, `from`, `dailyMinutes`, `startTime` | `reason`, `used`, `plan`(미리보기) |
+| `save` | `create`와 같은 값, `entries` | `reason` |
+
+`create`는 일정을 저장하지 않습니다. `save`는 모두 더하거나 하나도 더하지 않습니다. `reason`의 종류는 `src/data/types.ts`의 `AiPlanReason`에 있습니다.

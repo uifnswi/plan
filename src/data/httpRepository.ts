@@ -101,6 +101,9 @@ export const httpRepository: PlannerRepository = {
   requestProposal: (p, text) => send('POST', `/projects/${id(p)}/proposals`, { request: text }),
   resolveProposal: (x, approved) => send('POST', `/proposals/${id(x)}/resolution`, { approved }),
   listPlanHistory: () => request('/proposals/history'),
+  getAiPlanStatus: () => request('/ai/plan-status'),
+  createAiPlan: (p, input) => send('POST', `/projects/${id(p)}/ai-plans`, input),
+  saveAiPlan: (p, input, entries) => send('POST', `/projects/${id(p)}/ai-plans/approval`, { ...input, entries }),
 }
 
 export const httpAuthRepository: AuthRepository = {

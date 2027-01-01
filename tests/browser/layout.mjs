@@ -93,6 +93,10 @@ async function open(browser, viewport, signedIn = true) {
     if (name === 'user') return route.fulfill({ json: user, headers })
     if (name === 'storage_usage') return route.fulfill({ json: { usedBytes: 900_000_000, ownBytes: 900_000_000, quotaBytes: 1_000_000_000, fileLimitBytes: 52_428_800 }, headers })
     if (name === 'solved-ac') return route.fulfill({ json: { reason: 'unavailable', pools: request.postDataJSON().queries.map((q, n) => ({ ...q, stale: true, savedAt: `${day(-9)}T00:00:00Z`, problems: Array.from({ length: 12 }, (_, i) => ({ number: 40_000 + n * 100 + i, solvedId: 40_000 + n * 100 + i, label: null, link: null, title: i % 2 ? LONG : UNBROKEN, level: q.low, tags: [q.tag] })) })) }, headers })
+    if (name === 'study-plan') return route.fulfill({ json: { reason: null, used: 1, plan: {
+      entries: Array.from({ length: 12 }, (_, i) => ({ subjectId: `subject-${i % 8}`, date: day(1 + Math.floor(i / 2)), startTime: i % 2 ? '19:30' : '09:00', title: i % 2 ? LONG : UNBROKEN, scope: i % 2 ? UNBROKEN : LONG, plannedMinutes: 120 })),
+      summary: `${LONG} ${UNBROKEN}`, reasons: [{ subjectId: 'subject-1', text: UNBROKEN }, { subjectId: 'subject-0', text: LONG }], leftovers: [{ materialId: 'empty', amount: '12345쪽' }], lowFrequency: [{ subjectId: 'subject-1', weeks: 12 }], shortProblemDays: 30, noCodingSubject: false,
+    } }, headers })
     let rows = tables[name] ?? []
     const id = url.searchParams.get('id')
     if (id?.startsWith('eq.')) rows = rows.filter((row) => row.id === id.slice(3))
@@ -321,6 +325,7 @@ async function run(browser, size) {
       await go('/manager')
       await page.getByLabel('학습 계획 JSON').fill(JSON.stringify([{ subjectId: uid, date: today, startTime: '09:00', title: LONG, scope: UNBROKEN, plannedMinutes: 60 }, { subjectId: uid, date: today, startTime: '11:00', title: UNBROKEN, scope: LONG, plannedMinutes: 60 }]))
       await button('미리 보기').click(); await page.getByText('추가할 일정 2개').waitFor()
+      await button('AI로 계획 만들기').click(); await page.getByText('일정 12개를 추가할까요?').waitFor()
       await check('manager'); await bottom('manager')
     },
     async settings() { await go('/settings'); await page.getByText('당일 일정과 시험 알림 시간').waitFor(); await check('settings'); await bottom('settings') },

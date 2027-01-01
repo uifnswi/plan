@@ -322,6 +322,11 @@ export const mockRepository: PlannerRepository = {
     return reply(item)
   },
   listPlanHistory: () => reply(history),
+
+  // 예시 모드에는 AI를 부를 서버가 없다. 답을 지어내지 않는다.
+  getAiPlanStatus: () => reply({ reason: 'no_server', used: 0 }),
+  createAiPlan: () => reply({ reason: 'no_server' }),
+  saveAiPlan: () => reply({ reason: 'no_server' }),
 }
 
 const noServer = () => Promise.reject(new NotConnectedError('로그인 서버가 없음'))

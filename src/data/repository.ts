@@ -3,7 +3,7 @@ import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type { EventChange, EventTarget, RepeatGuards, TaskChange, TaskTarget } from './repeats'
 import type {
-  Account, AiConnection, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem, ExternalSolve, ProblemLink, SolvedAccount, SolvedReason, SolvedSync,
+  Account, AiConnection, AiPlan, AiPlanReason, AiPlanRequest, AiPlanStatus, BaekjoonProblem, CodingSettings, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem, ExternalSolve, ProblemLink, SolvedAccount, SolvedReason, SolvedSync,
   PlanProposal, ProblemAssignment, ProblemAttempt, ProblemQuery, ProblemResult, ProblemSearch, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
 } from './types'
 
@@ -130,6 +130,13 @@ export interface PlannerRepository {
   /** 승인해야만 일정이 바뀐다. */
   resolveProposal(proposalId: string, approved: boolean): Promise<PlanHistoryItem>
   listPlanHistory(): Promise<PlanHistoryItem[]>
+
+  /** Cloudflare Workers AI로 계획을 만들 수 있는지. ChatGPT 연결과는 별개다. */
+  getAiPlanStatus(): Promise<AiPlanStatus>
+  /** 미리보기만 만든다. 일정은 바뀌지 않는다. */
+  createAiPlan(projectId: string, request: AiPlanRequest): Promise<{ reason: AiPlanReason | null; plan?: AiPlan; used?: number }>
+  /** 서버가 다시 검사한 다음 모두 더한다. 하나라도 넣을 수 없으면 하나도 넣지 않고, 기존 일정은 건드리지 않는다. */
+  saveAiPlan(projectId: string, request: AiPlanRequest, entries: NewTask[]): Promise<{ reason: AiPlanReason | null }>
 }
 
 /** 서비스 로그인. Google 계정만 쓴다. ChatGPT 연결과는 별개다. */

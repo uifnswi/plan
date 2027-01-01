@@ -7,6 +7,7 @@ import { TextArea } from '@/components/Field'
 import { useActiveProject, useAiConnection, useExampleRequests, useFixedEvents, useMaterials, usePlanHistory, useProjectTasks, useRequestProposal, useSettings, useSubjects } from '@/data/hooks'
 import type { PlanProposal } from '@/data/types'
 import { restoreReplan } from '@/data/supabaseRepository'
+import { AiPlanMaker } from '@/features/manager/AiPlanMaker'
 import { ProposalReview } from '@/features/manager/ProposalReview'
 import { PlanImport } from '@/features/manager/PlanImport'
 import { shortDate, weekdayName } from '@/lib/date'
@@ -50,6 +51,7 @@ export function ManagerPage() {
     <div className="grid gap-16 pt-2 md:pt-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-20">
       <div>
         <h1 className="text-title font-semibold">무엇을 바꿀까요?</h1>
+        {open && <AiPlanMaker key={project.id} project={project} subjects={subjects} />}
         {connected ? (
           <form className="mt-8" onSubmit={(e) => { e.preventDefault(); submit(text.trim()) }}>
             <TextArea value={text} onChange={(e) => setText(e.target.value)} aria-label="AI 매니저에게 요청" placeholder="예: 다음 주 수요일은 쉬고 싶어" />
@@ -74,8 +76,8 @@ export function ManagerPage() {
 
       <div className="space-y-14">
         <section aria-labelledby="full-plan">
-          <h2 id="full-plan" className="border-b border-ink pb-3 text-heading font-semibold">전체 계획 만들기</h2>
-          <p className="mt-4 text-muted">아래 내용을 바탕으로 {shortDate(project.endDate)}까지의 하루 계획을 만들어요.</p>
+          <h2 id="full-plan" className="border-b border-ink pb-3 text-heading font-semibold">계획에 쓰는 내용</h2>
+          <p className="mt-4 text-muted">AI와 ChatGPT 모두 아래 내용을 바탕으로 {shortDate(project.endDate)}까지의 하루 계획을 만들어요.</p>
           <dl className="mt-3">
             {[
               { label: '과목', value: `${subjects.length}개`, to: routes.goals.path },
@@ -89,7 +91,7 @@ export function ManagerPage() {
             ))}
           </dl>
           {!open ? <p className="mt-5">보관한 프로젝트에는 새 계획을 넣을 수 없어요. 다시 활성화하면 쓸 수 있어요.</p> : supportsImport
-            ? <ProjectPlanImport project={project} subjects={subjects} materials={materials} settings={settings} />
+            ? <><h3 className="mt-10 text-item font-semibold">ChatGPT에서 만들어 가져오기</h3><ProjectPlanImport project={project} subjects={subjects} materials={materials} settings={settings} /></>
             : <Button className="mt-5" disabled={!connected || ask.isPending} onClick={() => submit(fullPlanRequest)}>전체 계획 만들기</Button>}
         </section>
         <section aria-labelledby="history">

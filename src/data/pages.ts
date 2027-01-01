@@ -1,4 +1,5 @@
 /** PDF 쪽수와 학습 범위의 규칙. 화면과 저장소가 함께 쓴다. */
+import { lastPage } from '../../supabase/functions/_shared/planEntries.ts'
 import type { Material, MaterialContent } from './types'
 
 export const PAGE_UNIT = '쪽'
@@ -12,17 +13,6 @@ export const pagesDiffer = (m: Amount, pages: number) => m.total !== pages || m.
 /** 적어 둔 완료 분량을 그대로 쓸 수 없어 사용자가 다시 정해야 하는가 */
 export const mustReenter = (m: Amount, pages: number) => m.completed > 0 && (m.completed > pages || m.unit !== PAGE_UNIT)
 
-const between = String.raw`(?:\s*[~\-–—∼～]\s*(\d+))?`
-const pagePatterns = [
-  new RegExp(String.raw`(\d+)${between}\s*(?:쪽|페이지|pages?\b|p\b)`, 'gi'),
-  new RegExp(String.raw`\bp(?:p|ages?)?\.?\s*(\d+)${between}`, 'gi'),
-  // 단위 없이 숫자만 적은 범위
-  new RegExp(String.raw`^\s*(\d+)${between}\s*$`, 'g'),
-]
-/** 범위 글에서 가장 뒤쪽 번호. "3강", "1~40번"처럼 쪽이 아니면 0 */
-export function lastPage(scope: string) {
-  const found = pagePatterns.flatMap((pattern) => [...scope.matchAll(pattern)].flatMap((match) => [Number(match[1]), Number(match[2] ?? 0)]))
-  return Math.max(0, ...found)
-}
+export { lastPage }
 export const scopeProblem = (scope: string, pages: number | undefined) =>
   pages && lastPage(scope) > pages ? `이 PDF는 ${pages}쪽까지 있어요. 범위를 고쳐 주세요.` : undefined

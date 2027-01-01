@@ -1,4 +1,5 @@
 import { addDays, dateRange, weekStart } from '@/lib/date'
+import { weeklyGoal } from '../../supabase/functions/_shared/planEntries.ts'
 import type { KeptRecord, StudyTask, Subject, WeeklyFrequency } from './types'
 import { splitReportSession, type ReportSession } from './reportSessions'
 
@@ -30,12 +31,7 @@ export function studiedDays(tasks: StudyTask[], sessions: ReportSession[], kept:
   return days
 }
 
-/** '매일'은 7, '주 3회'는 3. 정하지 않았거나 읽을 수 없으면 null */
-export function weeklyGoal(text: string) {
-  if (text.trim() === '매일') return 7
-  const count = Number(/^주\s*([1-7])\s*회$/.exec(text.trim())?.[1])
-  return count || null
-}
+export { weeklyGoal }
 
 /** date가 들어 있는 월요일~일요일을 목표와 비교한다. 매일 공부하기에서는 쉬는 날을 목표와 횟수에서 모두 뺀다. */
 export function weekOf({ id, minimumFrequency }: Pick<Subject, 'id' | 'minimumFrequency'>, studied: ReadonlySet<string> | undefined, date: string, isRest: (date: string) => boolean): WeeklyFrequency {
