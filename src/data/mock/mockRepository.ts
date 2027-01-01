@@ -3,6 +3,7 @@ import { NotConnectedError, type AuthRepository, type PlannerRepository } from '
 import type { ViewingPlace } from '../places'
 import { studiedDays, weekOf } from '../frequency'
 import { markSections } from '../progress'
+import type { EventChange, TaskChange } from '../repeats'
 import type { ArchivePeriod, FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
@@ -41,6 +42,11 @@ function patchIn<T extends { id: string }>(list: T[], id: string, patch: Partial
 function add<T>(list: T[], item: T) {
   list.push(item)
   return reply(item)
+}
+
+/** 반복 묶음의 일정 하나에 바꿀 값을 넣는다. null은 연결을 끊는다는 뜻이다. */
+function applyChange(item: { date: string }, { dayShift = 0, ...values }: TaskChange | EventChange) {
+  Object.assign(item, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value ?? undefined])), { date: addDays(item.date, dayShift) })
 }
 
 function recordArchive(target: Pick<ArchivePeriod, 'projectId' | 'subjectId'>, was: boolean, is: boolean) {
@@ -125,23 +131,33 @@ export const mockRepository: PlannerRepository = {
     return reply(undefined)
   },
   listKeptRecords: (projectId) => reply(keptOf(projectId)),
+  createRepeatedTasks: (_projectId, input, dates) => {
+    const repeatId = newId('repeat')
+    db.tasks.push(...dates.map((date) => ({ ...input, date, repeatId, id: newId('task'), studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 })))
+    return reply(undefined)
+  },
+  // 예시에는 타이머 구간과 자동 재조정이 없다.
+  getRepeatGuards: () => reply({ recorded: [], replanned: [] }),
+  changeRepeatedTasks: (_projectId, targets, change) => {
+    const ids = new Set(targets.map((t) => t.id))
+    if (!change) db.tasks = db.tasks.filter((t) => !ids.has(t.id))
+    else for (const t of db.tasks) if (ids.has(t.id)) applyChange(t, change)
+    return reply(undefined)
+  },
   addStudyTime: (id, seconds) =>
     patchIn(db.tasks, id, { studiedSeconds: (db.tasks.find((t) => t.id === id)?.studiedSeconds ?? 0) + seconds }),
   listFixedEvents: (from, to) => reply(db.fixedEvents.filter((e) => e.date >= from && e.date <= to)),
-  createFixedEvent: (input, repeatUntil) => {
-    const repeatId = repeatUntil && newId('repeat')
-    let date = input.date
-    do {
-      db.fixedEvents.push({ ...input, date, id: newId('fixed'), repeatId })
-      date = addDays(date, 7)
-    } while (repeatUntil && date <= repeatUntil)
+  createFixedEvents: (input, dates) => {
+    const repeatId = dates.length > 1 ? newId('repeat') : null
+    db.fixedEvents.push(...dates.map((date) => ({ ...input, date, id: newId('fixed'), repeatId })))
     return reply(undefined)
   },
   updateFixedEvent: (id, patch) => patchIn<FixedEvent>(db.fixedEvents, id, patch),
-  deleteFixedEvent: (id, scope) => {
-    const target = db.fixedEvents.find((e) => e.id === id)
-    db.fixedEvents = db.fixedEvents.filter((e) =>
-      e.id !== id && !(scope === 'following' && target?.repeatId && e.repeatId === target.repeatId && e.date >= target.date))
+  deleteFixedEvent: (id) => { db.fixedEvents = db.fixedEvents.filter((e) => e.id !== id); return reply(undefined) },
+  changeRepeatedEvents: (targets, change) => {
+    const ids = new Set(targets.map((t) => t.id))
+    if (!change) db.fixedEvents = db.fixedEvents.filter((e) => !ids.has(e.id))
+    else for (const e of db.fixedEvents) if (ids.has(e.id)) applyChange(e, change)
     return reply(undefined)
   },
 

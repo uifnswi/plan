@@ -6,6 +6,7 @@ import { authRepository, repository } from '.'
 import { queueCompletion } from './offline'
 import { createPlaces, mergePlaces, syncPlaces, type LocalPlaces, type Places } from './places'
 import { markSections } from './progress'
+import type { EventChange, EventTarget, TaskChange, TaskTarget } from './repeats'
 import type { UploadOptions } from './repository'
 import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
@@ -387,10 +388,10 @@ export function useSetSectionsDone() {
   })
 }
 
-export const useCreateFixedEvent = () =>
-  useSave((v: { input: NewFixedEvent; repeatUntil: string | null }) => repository.createFixedEvent(v.input, v.repeatUntil), ['fixed-events'])
+export const useCreateFixedEvents = () =>
+  useSave((v: { input: NewFixedEvent; dates: string[] }) => repository.createFixedEvents(v.input, v.dates), ['fixed-events'])
 export const useDeleteFixedEvent = () =>
-  useSave((v: { id: string; scope: 'one' | 'following' }) => repository.deleteFixedEvent(v.id, v.scope), ['fixed-events'], '삭제하지 못했어요. 다시 시도해 주세요.')
+  useSave((id: string) => repository.deleteFixedEvent(id), ['fixed-events'], '삭제하지 못했어요. 다시 시도해 주세요.')
 export function useUpdateFixedEvent() {
   const client = useQueryClient()
   return useMutation({
@@ -405,6 +406,37 @@ export function useUpdateFixedEvent() {
     },
   })
 }
+
+/**
+ * 반복 일정의 미리보기에 쓸 최신 값. 편집 창에서 범위를 고르거나 반복을 만들 때만 읽고 저장해 두지 않는다.
+ * repeatId가 없으면 새로 만드는 반복이라 보호 대상을 묻지 않는다.
+ */
+export function useRepeatSource(repeatId?: string | null) {
+  const project = useActiveProject()
+  const today = useToday()
+  return useQuery({
+    ...read(['repeat-source', project.id, repeatId], async () => {
+      const [subjects, tasks, fixedEvents, settings, guards] = await Promise.all([
+        repository.listSubjects(project.id), repository.listTasks(project.id, '0001-01-01', '9999-12-31'), repository.listFixedEvents('0001-01-01', '9999-12-31'),
+        repository.getSettings(), repeatId ? repository.getRepeatGuards(project.id, repeatId) : { recorded: [], replanned: [] },
+      ])
+      return { today, project, subjects, tasks, fixedEvents, settings, guards }
+    }),
+    staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, networkMode: 'always',
+  })
+}
+const repeatFailure = '저장하지 못해 아무것도 바꾸지 않았어요. 그사이 달라진 일정이 있는지 다시 확인해 주세요.'
+const taskStale = ['tasks', 'subjects', 'report']
+export function useCreateRepeatedTasks() {
+  const project = useActiveProject()
+  return useSave((v: { input: NewTask; dates: string[] }) => repository.createRepeatedTasks(project.id, v.input, v.dates), [...taskStale, 'plan-history'], repeatFailure)
+}
+export function useChangeRepeatedTasks() {
+  const project = useActiveProject()
+  return useSave((v: { targets: TaskTarget[]; change: TaskChange | null }) => repository.changeRepeatedTasks(project.id, v.targets, v.change), taskStale, repeatFailure)
+}
+export const useChangeRepeatedEvents = () =>
+  useSave((v: { targets: EventTarget[]; change: EventChange | null }) => repository.changeRepeatedEvents(v.targets, v.change), ['fixed-events'], repeatFailure)
 
 export function useUpdateSettings() {
   const client = useQueryClient()

@@ -1,4 +1,4 @@
-import { addDays, daysBetween, weekdayOf } from '@/lib/date'
+import { weekdayOf } from '@/lib/date'
 import type { ExportSession } from './exportData'
 import { studiedDays, weekOf } from './frequency'
 import { buildReport, deletionScope } from './report'
@@ -15,7 +15,7 @@ const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dai
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
 const settingsFields = 'notifications,restWeekdays,restDates'
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked'
+const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked,repeatId'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
 const archiveFields = 'id,projectId,subjectId,startedAt,endedAt,recordedAt'
@@ -151,27 +151,37 @@ export const supabaseRepository: PlannerRepository = {
       .eq('subjects.projectId', projectId).order('id').range(from, to))
     return rows.map(({ subjects: _subject, ...row }) => row as KeptRecord)
   },
+  async createRepeatedTasks(projectId, input, dates) {
+    result(await db().rpc('create_repeated_tasks', { project_id: projectId, entries: dates.map((date) => ({ ...input, date })) }))
+  },
+  async getRepeatGuards(projectId, repeatId) {
+    const [sessions, revisions] = await Promise.all([
+      page<{ task_id: string }>((from, to) => db().from('study_sessions').select('task_id,study_tasks!inner(repeatId)').eq('study_tasks.repeatId', repeatId).order('id').range(from, to)),
+      page<{ task_ids: string[] }>((from, to) => db().from('plan_revisions').select('task_ids').eq('project_id', projectId).eq('kind', 'replan').is('restored_at', null)
+        .order('id').range(from, to)),
+    ])
+    return { recorded: sessions.map((s) => s.task_id), replanned: revisions.flatMap((r) => r.task_ids) }
+  },
+  async changeRepeatedTasks(projectId, targets, change) {
+    result(await db().rpc('change_repeated_tasks', { project_id: projectId, targets, change, today: today() }))
+  },
   async addStudyTime(id, seconds) {
     return task(result(await db().rpc('add_study_time', { task_id: id, seconds }).select(taskFields).single())!)
   },
   listFixedEvents: (start, end) => page<FixedEvent>((from, to) => db().from('personal_events').select(eventFields)
     .gte('date', start).lte('date', end).order('date').order('startTime').order('id').range(from, to)),
-  async createFixedEvent(input, end) {
-    const weeks = end ? Math.floor(daysBetween(input.date, end) / 7) : 0
-    if (weeks < 0 || weeks > 260) throw new Error('반복 일정은 최대 5년까지 등록할 수 있어요.')
-    const repeatId = weeks ? crypto.randomUUID() : null
-    const events = Array.from({ length: weeks + 1 }, (_, index) => ({ ...input, date: addDays(input.date, index * 7), repeatId }))
-    result(await db().from('personal_events').insert(events))
+  async createFixedEvents(input, dates) {
+    const repeatId = dates.length > 1 ? crypto.randomUUID() : null
+    result(await db().from('personal_events').insert(dates.map((date) => ({ ...input, date, repeatId }))))
   },
   async updateFixedEvent(id, patch) {
     return result(await db().from('personal_events').update(patch).eq('id', id).select(eventFields).single())!
   },
-  async deleteFixedEvent(id, scope) {
-    const event = result(await db().from('personal_events').select(eventFields).eq('id', id).single())!
-    const request = db().from('personal_events').delete()
-    result(await (scope === 'following' && event.repeatId
-      ? request.eq('repeatId', event.repeatId).gte('date', event.date)
-      : request.eq('id', id)))
+  async deleteFixedEvent(id) {
+    result(await db().from('personal_events').delete().eq('id', id).select('id').single())
+  },
+  async changeRepeatedEvents(targets, change) {
+    result(await db().rpc('change_repeated_events', { targets, change }))
   },
   async listMaterials(projectId) {
     const [rows, completed] = await Promise.all([
