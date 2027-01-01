@@ -120,11 +120,11 @@ Deno.serve(async (request) => {
     if (reply.reason) return json({ reason: reply.reason, ...await usage() })
     const understood = readReply(reply.content, brief, data, today)
     // 새 변경안은 승인하지 않은 앞선 변경안을 대신하므로, 취소와 새 요청을 함께 말했으면 새 요청만 계산한다.
-    if (understood?.cancel && !understood.ops.length) return await cancel()
-    const answer = understood && answerOf(data, today, understood, brief.text)
-    // 답을 쓸 수 없으면 대화에도 남기지 않는다.
-    if (!answer || answer === 'rejected') return json({ reason: 'bad_answer', ...await usage() })
-    return await save(answer, understood!.remember)
+    if (understood.cancel && !understood.ops.length) return await cancel()
+    const answer = answerOf(data, today, understood, brief.text)
+    // 계산한 결과가 검사를 지나지 못하면 대화에도 남기지 않는다.
+    if (answer === 'rejected') return json({ reason: 'bad_answer', ...await usage() })
+    return await save(answer, understood.remember)
   }
 
   /** 미리 본 뒤에 일정이 바뀌었을 때, 같은 요청을 지금 일정으로 다시 계산한다. AI를 부르지 않는다. */

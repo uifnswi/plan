@@ -50,6 +50,8 @@ async function check(width) {
   const calls = []
   let reply = null
   let applying = null
+  /** 답을 붙잡아 두는 약속 */
+  let hold = null
   let n = 0
   const say = (chatId, role, text, detail = null, status = null) => messages.push({ id: `m${++n}`, chatId, role, text, detail, status })
   const handlers = {
@@ -74,7 +76,7 @@ async function check(width) {
     const name = url.pathname.split('/').at(-1)
     const json = (value, status = 200) => route.fulfill({ status, json: value, headers })
     if (name === 'user') return json(user)
-    if (name === 'study-plan') { const body = request.postDataJSON(); calls.push(body); return json(handlers[body.action](body)) }
+    if (name === 'study-plan') { const body = request.postDataJSON(); calls.push(body); if (body.action === 'chat' && hold) { await hold; return json(handlers.chat(body)).catch(() => {}) } return json(handlers[body.action](body)) }
     if (name === 'apply_plan_change') {
       calls.push({ action: 'apply', ...request.postDataJSON() })
       if (applying) return json({ code: 'P0001', message: applying }, 400)
@@ -126,6 +128,27 @@ async function check(width) {
     assert.equal(await input.inputValue(), '내일은 1시간만')
   }
   assert.equal(messages.length, 0)
+
+  // 답이 늦으면 늦는다고 말하고, 두 번 보내지 않는다. 서버가 끝내 답하지 않으면 멈추고 알린다.
+  await page.clock.install()
+  let release
+  hold = new Promise((resolve) => { release = resolve })
+  await ask('내일은 1시간만', { reason: 'timeout' })
+  await page.getByText('요청을 읽고 일정을 계산하고 있어요.').waitFor()
+  const sent = calls.filter((c) => c.action === 'chat').length
+  await input.press('Enter')
+  assert.ok(await button('답하는 중').isDisabled())
+  await page.clock.runFor(11_000)
+  await page.getByText('평소보다 오래 걸리고 있어요.').waitFor()
+  await shot('slow')
+  await page.clock.runFor(50_000)
+  await page.getByText('너무 오래 걸려').waitFor()
+  assert.equal(await input.inputValue(), '내일은 1시간만')
+  assert.ok(await button('보내기').isEnabled())
+  assert.deepEqual([calls.filter((c) => c.action === 'chat').length, messages.length, applied()], [sent, 0, 0])
+  hold = null
+  release()
+  await page.clock.resume()
 
   // 모호하면 되묻고, 이어서 말하면 같은 대화로 보낸다.
   await ask('좀 줄여 줘', { text: '며칠을 말하는지 알려 주세요.', detail: { kind: 'question' } })

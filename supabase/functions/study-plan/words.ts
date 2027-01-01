@@ -248,6 +248,115 @@ export const readPercents = (text: string) => [
 /** 비율을 말하지 않았을 때의 기본값. 화면에서 바꿀 수 있다. */
 export const usualPercent = (text: string) => (/조금|살짝|약간/.test(text) ? 15 : /많이|확|대폭|훨씬|집중/.test(text) ? 50 : 30)
 
+// ───────── 비중의 대상과 방향, 시험일 ─────────
+
+/** 비중을 바꿔 달라는 말 하나. 늘릴지 줄일지와 누구의 시간인지는 AI의 답이 아니라 이것을 따른다. */
+export interface Wish {
+  less: boolean
+  /** 시간을 바꿀 과목. 이름을 말하지 않았으면 비어 있다. */
+  names: string[]
+  /** "다른 과목"처럼 except와 names를 뺀 나머지 */
+  others: boolean
+  except: string[]
+  /** 까닭이나 견줄 것으로만 말한 과목 */
+  aside: string[]
+  /** 모든 과목 */
+  all: boolean
+  /** "줄이지 마"처럼 하지 말라고 한 것 */
+  not: boolean
+  /** 이 말이 나온 부분 */
+  words: string
+}
+const DO = String.raw`(?:하(?!니|느|는데|는\s*바람)|할|해(?!서|도|봤|왔)|했으면|공부(?!했|해서|하니|하느|하는데)|넣)`
+const CHANGE = new RegExp([
+  String.raw`(?<more>늘(?:려|리|릴|립|렸으면|었으면|어나게)|확대|보강|더\s*(?:많이\s*|자주\s*)?${DO}|(?<!너무\s*)많이\s*${DO})`,
+  String.raw`(?<less>줄(?:여|이|일|입|였으면|었으면)|축소|감축|덜\s*${DO}|적게\s*${DO})`,
+  String.raw`(?<up>높(?:여|이|일)|올(?:려|리|릴)|키(?:워|우|울))`, String.raw`(?<down>낮(?:춰|추|출)|내(?:려|리|릴))`,
+].join('|'), 'g')
+export const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** 까닭을 말하는 부분의 끝. "미뤄졌으니", "바빠서", "부족한데" */
+const REASON = /(?:으니까?|니까|지만|때문에|[가-힣]데|[가-힣](?<![에께과험고론본순문제독])서)(?=[\s,.!]|$)/g
+const OTHERS = String.raw`다른\s*(?:과목|공부|것|거|건|걸|게|데)|나머지(?!\s*(?:분량|단원|강의|일정|시간|쪽|범위))|(?:그\s*)?(?:외|밖)의?\s*(?:과목|공부)`
+const ALL = String.raw`모든\s*과목|전\s*과목|전체\s*과목|과목\s*(?:전부|모두|전체)`
+const PARTICLE = String.raw`\s*(?:과목|공부|비중|시간|시험)?\s*만?(?:은|는|을|를|이|가)?\s*`
+const JOINED = /^\s*(?:이랑|랑|하고|와|과|,|·|및|도|이나|나)?\s*(?:,\s*)?$/
+interface Mention { name: string | null; all: boolean; from: number; to: number; role: 'target' | 'except' | 'keep' | 'compare' | 'reason' }
+
+/** 글의 한 부분에 나온 과목과 그 구실 */
+function mentionsIn(text: string, names: string[]): Mention[] {
+  const pattern = new RegExp([`(?<others>${OTHERS})`, `(?<all>${ALL})`, ...(names.length ? [`(?<name>${[...names].sort((a, b) => b.length - a.length).map(plain).join('|')})`] : [])].join('|'), 'gi')
+  const found = [...text.matchAll(pattern)]
+  const list = found.map((m, i): Mention => {
+    const tail = text.slice(m.index + m[0].length, found[i + 1]?.index)
+    const starts = (words: string) => new RegExp(`^${PARTICLE}(?:${words})`).test(tail)
+    const role = starts('말고|빼고|빼놓고|제외|외에|외의|이외|아니라|아닌|뺀|제쳐') ? 'except'
+      : starts('그대로|유지|놔|건드리지|손대지') ? 'keep'
+        : /^\s*(?:과목|공부|비중|시간)?\s*(?:보다|만큼|처럼|대신)/.test(tail) ? 'compare'
+          : /미뤄|미루|밀렸|밀려|연기|늦춰|늦어|당겨|앞당|끝나|끝난|끝났|취소|바뀌|바뀐|여유|충분/.test(tail) ? 'reason' : 'target'
+    return { name: m.groups!.name ? names.find((n) => n.toLowerCase() === m[0].toLowerCase())! : null, all: Boolean(m.groups!.all), from: m.index, to: m.index + m[0].length, role }
+  })
+  // "토익이랑 한능검 빼고"는 둘 다 뺀다.
+  for (let i = list.length - 2; i >= 0; i--) if (list[i]!.role === 'target' && ['except', 'keep', 'compare'].includes(list[i + 1]!.role) && JOINED.test(text.slice(list[i]!.to, list[i + 1]!.from))) list[i]!.role = list[i + 1]!.role
+  return list
+}
+
+/** 비중을 늘리거나 줄여 달라는 말을 차례로 읽는다. 대상, 빼는 과목, 까닭으로만 말한 과목을 나눈다. */
+export function readWishes(said: string, names: string[]): Wish[] {
+  const wishes: (Wish & { near: string[] })[] = []
+  let start = 0
+  for (const m of said.matchAll(CHANGE)) {
+    const scope = said.slice(start, m.index)
+    const tail = said.slice(m.index + m[0].length)
+    const { more, up, down } = m.groups!
+    // 빈도, 목표, 한도를 바꾸는 말은 비중이 아니다.
+    if (/(?:빈도|횟수|우선\s*순위|목표|점수|한도|실력|수준|속도|휴식(?:\s*시간)?|쉬는\s*(?:날|시간))\S{0,2}\s*(?:(?:조금|더|좀|많이|주?\s*\d\S*|매일로?)\s*)*$/.test(scope)) { start = m.index + m[0].length; continue }
+    if ((up || down) && !/비중|시간|공부량|분량/.test(scope)) continue
+    // 이미 한 일을 말하는 것이다. "늘려 줬는데"
+    if (/^\s*(?:줬|놨|놓은|놓았|뒀|둔|준)/.test(tail)) { start = m.index + m[0].length; continue }
+    start = m.index + m[0].length
+    const not = /^[가-힣]{0,2}\s*(?:주|싶)?지(?:는|도|를)?\s*(?:말|마|않|못)/.test(tail) || /^[가-힣]*\s*필요(?:는|가|도)?\s*없/.test(tail) || /^면\s*안/.test(tail) || /(?:^|\s)(?:안|못)\s*$/.test(scope)
+    // 까닭이 아닌 마지막 부분에서 대상을 찾고, 거기에 없으면 앞부분에서 찾는다.
+    const cuts = [0, ...[...scope.matchAll(REASON)].map((r) => r.index + r[0].length)]
+    const parts = cuts.map((from, i) => mentionsIn(scope.slice(from, cuts[i + 1]), names).map((x) => ({ ...x, from: x.from + from, to: x.to + from })))
+    const every = parts.flat()
+    const part = parts.filter((p) => p.some((x) => x.role === 'target')).at(-1) ?? []
+    const wish = { less: !(more || up), names: [] as string[], others: false, except: every.filter((x) => x.name && x.role === 'except').map((x) => x.name!), aside: [] as string[], all: false, not, words: scope + m[0], near: [] as string[] }
+    const last = part.filter((x) => x.role === 'target').at(-1)
+    if (last) {
+      // "토익이랑 NCS를"처럼 이어서 말한 과목만 함께 본다.
+      const joined = [last]
+      for (const x of part.slice(0, part.indexOf(last)).reverse()) {
+        if (x.role !== 'target' || !JOINED.test(scope.slice(x.to, joined.at(-1)!.from))) break
+        joined.push(x)
+      }
+      wish.all = joined.some((x) => x.all)
+      wish.others = !wish.all && joined.some((x) => !x.name)
+      wish.names = joined.flatMap((x) => x.name ?? []).reverse()
+    } else if (wish.except.length) wish.others = true // "한능검 빼고 늘려 줘"
+    else wish.names = every.filter((x) => x.role === 'reason' && x.name).slice(-1).map((x) => x.name!)
+    wish.near = every.flatMap((x) => (x.name && !wish.names.includes(x.name) ? [x.name] : []))
+    wish.aside = every.flatMap((x) => (x.name && x.role !== 'target' && !wish.names.includes(x.name) ? [x.name] : []))
+    wishes.push(wish)
+  }
+  // "다른 과목"에서 빠지는 것은 곁에서 말했거나 따로 부탁한 과목이다.
+  return wishes.map(({ near, ...w }) => {
+    if (!w.others) return { ...w, except: w.all ? w.except : [] }
+    const except = [...(w.except.length ? w.except : near), ...wishes.flatMap((o) => (o.words === w.words ? [] : o.names))].filter((n) => !w.names.includes(n))
+    return { ...w, except: [...new Set(except.length || w.names.length ? except : mentionsIn(said, names).flatMap((x) => x.name ?? []))] }
+  })
+}
+
+/** 시험일이 바뀌었다는 말. 과목을 말하지 않았으면 name이 null이다. */
+export function readExamMove(said: string, names: string[]): { name: string | null } | null {
+  const moved = String.raw`(?:미뤄(?!지면)|미뤘|미루|밀렸|밀려|연기|늦춰|늦어|당겨(?!지면)|앞당|빨라(?!지면)|바뀌(?!면)|바뀐|변경|옮겨)`
+  const m = new RegExp(String.raw`시험(?!\s*(?:공부|준비|대비|직전|복습))[^.!?\n]{0,25}?${moved}`).exec(said)
+  const list = mentionsIn(said, names).filter((x) => x.name)
+  if (m) return { name: list.filter((x) => x.from <= m.index).at(-1)?.name ?? (list.length === 1 ? list[0]!.name : null) }
+  // "컴활이 2주 미뤄졌어"
+  const subject = readShifts(said).length && !/공부|일정|계획|강의/.test(said) ? list.find((x) => new RegExp(String.raw`^\s*(?:이|가|은|는)?\s[^.!?\n]{0,15}?${moved}`).test(said.slice(x.to))) : undefined
+  return subject ? { name: subject.name } : null
+}
+
 /** 앞 글자의 받침에 맞는 조사를 붙인다. 영문 약자는 글자 이름대로 읽는다. */
 export const josa = (word: string, with_: '은' | '을' | '이에요') => {
   const last = word.trim().at(-1) ?? ''

@@ -402,8 +402,10 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
       const s = board.subject(op.subjectId)
       const names: Record<GoalField, string> = { goal: '목표', currentLevel: '현재 실력', note: '추가 요구사항', priority: '우선순위', minimumFrequency: '최소 학습 빈도', examDate: '시험일' }
       const before = s[op.field]
-      const value = op.field === 'note' && before && !String(before).includes(String(op.value)) ? `${before}\n${op.value}` : op.value
-      if (before === value) { notes.push(`${s.name}의 ${names[op.field]}는 이미 그 값이에요.`); continue }
+      // 메모는 더하기만 한다. 이미 들어 있는 말이면 적어 둔 메모를 그대로 둔다.
+      const value = op.field !== 'note' || !before ? op.value : String(before).includes(String(op.value)) ? before : `${before}\n${op.value}`
+      if (before === value) { notes.push(op.field === 'note' ? `${s.name}의 추가 요구사항에 이미 있는 내용이라 그대로 뒀어요.` : `${s.name}의 ${josa(names[op.field], '은')} 이미 그 값이에요.`); continue }
+      if (op.field === 'note' && before) notes.push(`${s.name}에 적어 둔 추가 요구사항은 그대로 두고 아래에 더해요. 지우거나 고치려면 목표 화면에서 바꿔 주세요.`)
       const oldDeadline = board.deadline(s.id)
       setGoal(s, op.field, value)
       labels.push(op.field === 'examDate' ? `${s.name} 시험일을 ${op.value ? `${dayName(String(op.value))}로` : '없음으로'} 변경` : `${s.name} ${names[op.field]} 변경`)

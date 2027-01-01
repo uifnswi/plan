@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { adjust, checkAdjustment, focused, forecast, isEmpty } from '../supabase/functions/study-plan/adjust.ts'
 import { answerCancel, answerOf, buildChatBrief, CHAT_PROMPT, currentOps, grounded, isCancel, readReply, redact, withPercent } from '../supabase/functions/study-plan/chat.ts'
-import { DAILY_NEURONS, DEFAULT_MODEL, mostNeurons, requestBody } from '../supabase/functions/study-plan/workersAi.ts'
+import { askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, mostNeurons, requestBody } from '../supabase/functions/study-plan/workersAi.ts'
 import { chatSample, ids } from './ai/sample.mjs'
 
 const today = '2027-01-07'
@@ -349,7 +349,145 @@ test('unclear requests are asked back instead of guessed', () => {
   assert.match(question('내일은 쉬고 내일 2시간 공부할래', [{ op: 'rest', when: 'D1' }, { op: 'limit', when: 'D2', minutes: 120 }]), /서로 달라요/)
   assert.match(question('내일 쉬고 이것도 바꿔 줘', [{ op: 'rest', when: 'D1' }, { op: 'goal', ref: 'S1', field: 'owner', value: 'x' }]), /무엇을/, 'one unclear part stops all of it')
   assert.equal(read('내일 쉴래', { question: '언제까지요?', ops: [{ op: 'rest', when: 'D1' }] }).ops.length, 0)
-  for (const broken of ['', 'null', '{"ops":[{"op":"delete_all"}]}', '{"reply":""}', '[']) assert.equal(readReply(broken, brief(), chatSample(), today), null)
+  for (const broken of [null, '', 'null', '{"reply":"다 지울게요","ops":[{"op":"delete_all"}]}', '{"reply":""}', '[', '{"ops":[null]}']) {
+    const r = readReply(broken, brief(), chatSample(), today)
+    assert.deepEqual([r.ops, r.reply], [[], ''])
+    assert.match(r.question, /정확히 읽지 못했어요/, 'the chat goes on')
+  }
+})
+
+test('a moved exam without a date is asked about, whatever the model says', () => {
+  const text = '컴활 시험이 2주 미뤄졌어.'
+  for (const answer of [{}, { reply: '시험이 미뤄졌군요. 힘내세요!' }, { question: '무엇을 도와드릴까요?' }, { ops: [{ op: 'exam', ref: 'S3' }] }]) {
+    const r = read(text, answer)
+    assert.deepEqual(r.ops, [])
+    assert.match(r.question, /컴활의 시험일이 아직 정해져 있지 않아요. 새 시험일이 며칠인지/)
+    const { detail } = answerOf(chatSample(), today, r)
+    assert.equal(detail.kind, 'question')
+  }
+  assert.equal(readReply('', brief(chatSample(), text), chatSample(), today).question, read(text, {}).question, 'also when the answer is empty')
+  // 날짜만 답해도 이어진다.
+  const history = [{ role: 'user', text, day: today }, { role: 'assistant', text: read(text, {}).question, day: today }]
+  for (const ops of [[], [{ op: 'exam', ref: 'S3', when: 'D1' }]]) assert.deepEqual(read('2월 20일이야', { ops }, { history }).ops, [{ op: 'goal', subjectId: ids.computer, field: 'examDate', value: '2027-02-20' }])
+  assert.deepEqual(read('아직 몰라', { reply: '정해지면 알려 주세요.' }, { history }).ops, [])
+  // 시험일이 있으면 빈 답이어도 서버가 계산한다.
+  assert.deepEqual(read('한능검 시험이 2주 미뤄졌어', {}).ops, [{ op: 'goal', subjectId: ids.history, field: 'examDate', value: '2027-02-27' }])
+  assert.match(read('시험이 2주 미뤄졌어', {}).question, /어느 과목의 시험/)
+  assert.equal(read('한능검 시험이 미뤄졌는데 뭐부터 할까?', { reply: '근현대사부터 보세요.' }).reply, '근현대사부터 보세요.')
+  const rest = read('한능검 시험이 2주 미뤄졌으니 내일은 쉴래', { ops: [{ op: 'rest', when: 'D1' }] })
+  assert.deepEqual(rest.ops.map((o) => o.op), ['rest'])
+  assert.match(rest.notes.join(), /한능검의 새 시험일은 바꾸지 않았어요/)
+})
+
+/** AI가 대상과 방향을 어떻게 잘못 골라도 나와야 하는 결과. 과목마다 +면 늘리기, -면 줄이기 */
+const way = (ops, data = chatSample()) => Object.fromEntries(ops.filter((o) => o.op === 'weight').flatMap((o) => (o.others ? data.subjects.filter((s) => s.id !== o.subjectId).map((s) => s.id) : [o.subjectId]).map((id) => [data.subjects.find((s) => s.id === id).name, Math.sign(o.percent)])))
+const rest_ = (sign, ...without) => Object.fromEntries(['한능검', '토익', '컴활', 'NCS', '코딩테스트'].filter((n) => !without.includes(n)).map((n) => [n, sign]))
+
+test('the direction and the target come from the words, not from the model', () => {
+  const cases = [
+    ['한능검 시험이 미뤄졌으니 다른 과목 비중을 늘려 줘.', rest_(1, '한능검')],
+    ['한능검 시험이 미뤄졌으니까 나머지 과목을 더 많이 공부할래', rest_(1, '한능검')],
+    ['한능검 빼고 다 늘려 줘', rest_(1, '한능검')],
+    ['한능검은 그대로 두고 다른 과목을 늘려 줘', rest_(1, '한능검')],
+    ['한능검은 줄이지 말고 다른 과목을 늘려 줘', rest_(1, '한능검')],
+    ['나머지 과목 비중을 한능검이 미뤄진 만큼 늘려 줘', rest_(1, '한능검')],
+    ['한능검 시험이 얼마 안 남았으니 다른 과목은 줄여 줘', rest_(-1, '한능검')],
+    ['다른 과목보다 한능검을 늘려 줘', { 한능검: 1 }],
+    ['한능검 시험이 미뤄졌으니 한능검 비중을 줄여 줘', { 한능검: -1 }],
+    ['한능검은 줄이고 나머지는 늘려 줘', { ...rest_(1, '한능검'), 한능검: -1 }],
+    ['다른 과목을 줄여서 한능검을 늘려 줘', { ...rest_(-1, '한능검'), 한능검: 1 }],
+    ['토익이랑 한능검 빼고 나머지 비중을 늘려 줘', rest_(1, '한능검', '토익')],
+  ]
+  // 대상, 방향, others를 섞은 모든 답
+  const answers = ['more', 'less'].flatMap((direction) => [true, false].flatMap((others) => ['weight', 'focus'].map((op) => [{ op, ref: 'S1', direction, others }])))
+  const list = ['more', 'less'].map((direction) => ['S2', 'S3', 'S4', 'S5'].map((ref) => ({ op: 'weight', ref, direction })))
+  for (const [text, want] of cases) for (const ops of [...answers, ...list, [...answers[0], ...answers[2]], []]) {
+    const r = read(text, { ops })
+    assert.deepEqual(way(r.ops), want, `${text} ${JSON.stringify(ops)} ${r.question}`)
+  }
+  for (const [text, want] of [['토익은 늘리고 NCS는 줄여 줘', { 토익: 1, NCS: -1 }], ['토익이랑 NCS 비중을 줄여 줘', { 토익: -1, NCS: -1 }], ['토익 시험 끝나면 NCS를 늘려 줘', { NCS: 1 }]])
+    for (const direction of ['more', 'less']) assert.deepEqual(way(read(text, { ops: ['S2', 'S4'].map((ref) => ({ op: 'weight', ref, direction })) }).ops), want, text)
+})
+
+test('the calculated hours move the way that was asked', () => {
+  const { ops } = read('한능검 시험이 미뤄졌으니 다른 과목 비중을 늘려 줘.', { ops: [{ op: 'weight', ref: 'S1', direction: 'less', others: true }] })
+  const data = chatSample()
+  const { text, detail } = answerOf(data, today, { ...read('음', { reply: 'x' }), ops })
+  assert.ok(detail.minutes.length && detail.minutes.every((m) => m.after > m.before && m.subjectId !== ids.history))
+  assert.ok(detail.changes.every((c) => c.kind !== 'remove'))
+  const toeic = detail.minutes.find((m) => m.subjectId === ids.toeic)
+  assert.match(text, /한능검을 뺀 과목 비중 30% 늘리기/)
+  assert.ok(text.includes(`${Math.floor(toeic.after / 60)}시간`), 'the answer names the calculated hours')
+})
+
+test('percents belong to their own part, and an unsaid direction is never guessed as less', () => {
+  const { ops } = read('한능검은 20% 줄이고 나머지는 늘려 줘', { ops: [{ op: 'weight', ref: 'S1', direction: 'less', percent: 20 }, { op: 'weight', ref: 'S1', direction: 'more', others: true }] })
+  assert.deepEqual(ops.map((o) => [o.percent, Boolean(o.assumed), Boolean(o.others)]), [[-20, false, false], [30, true, true]])
+  const asks = (text, op, rest) => { const r = read(text, { ops: [{ op: 'weight', ref: 'S2', ...op }] }, rest); assert.deepEqual(r.ops, [], text); return r.question }
+  assert.match(asks('토익은 이제 자신 있어', { direction: 'less' }), /늘릴까요, 줄일까요/)
+  assert.match(asks('토익은 줄이지 마', { direction: 'less' }), /늘릴까요, 줄일까요/)
+  assert.match(asks('이번 주는 토익 빼고 공부할래', { direction: 'more', when: 'D1' }), /늘릴까요, 줄일까요/)
+  const less = pending('토익 비중 줄여 줘', [{ op: 'weight', subjectId: ids.toeic, percent: -30, assumed: true, from: today, to: END }])
+  for (const direction of ['more', 'less']) assert.equal(read('50%로 해 줘', { ops: [{ op: 'weight', ref: 'S2', direction }] }, { history: less }).ops[0].percent, -50, 'the earlier direction is kept')
+  assert.deepEqual(read('이번 주는 토익만 줄여 줘', { ops: [{ op: 'focus', ref: 'S2', when: 'D1' }] }).ops.map((o) => [o.op, o.percent]), [['weight', -30]], 'only less is not a focus')
+  assert.equal(read('토익 비중을 줄여 줘', { ops: [] }).ops[0].percent, -30)
+  assert.deepEqual(read('내일은 쉬고 토익 비중을 늘려 줘', { ops: [{ op: 'rest', when: 'D1' }] }).ops.map((o) => o.op), ['rest', 'weight'], 'a part the model missed is not lost')
+})
+
+test('notes are only added to and never lost', () => {
+  const data = chatSample()
+  const toeic = data.subjects.find((s) => s.id === ids.toeic)
+  const note = (value, d = data) => run([{ op: 'goal', subjectId: ids.toeic, field: 'note', value }], d).change
+  toeic.note = '문법 위주로 공부하고\n단어는 아침에'
+  const same = note('문법 위주로 공부')
+  assert.ok(isEmpty(same), 'a shorter version does not replace the whole note')
+  assert.match(same.notes.join(), /이미 있는 내용/)
+  const more = note('LC는 저녁에')
+  assert.deepEqual([more.subjects[0].before, more.subjects[0].after], [toeic.note, `${toeic.note}\nLC는 저녁에`])
+  assert.match(more.notes.join(), /그대로 두고 아래에 더해요/)
+  const first = { op: 'goal', subjectId: ids.toeic, field: 'note', value: '문법 위주' }
+  const next = read('토익 추가 요구사항에 단어 먼저라고 적어 줘', { ops: [{ op: 'goal', ref: 'S2', field: 'note', value: '단어 먼저' }] }, { history: pending('토익은 문법 위주로', [first]) })
+  assert.deepEqual(next.ops.map((o) => o.value), ['문법 위주', '단어 먼저'], 'both unapproved notes are kept')
+  toeic.note = '기존'
+  const both = run(next.ops, data).change
+  assert.equal(both.subjects.at(-1).after, '기존\n문법 위주\n단어 먼저')
+  assert.equal(both.subjects.length, 1)
+  assert.equal(both.subjects[0].before, '기존')
+})
+
+test('any new exam date keeps the work before it and the last reviews', () => {
+  for (const value of ['2027-01-12', '2027-01-20', '2027-02-01', '2027-02-10', '2027-02-20', '2027-03-04', '2027-03-20']) {
+    const data = chatSample()
+    const base = { ...data.tasks.at(-1), subjectId: ids.history, materialId: null, scope: '', startTime: '13:00', plannedMinutes: 60, studiedSeconds: 0, recorded: false }
+    const reviews = ['2027-02-06', '2027-02-09', '2027-02-11'].map((date) => ({ ...base, id: uuid(), date }))
+    const locked = { ...base, id: uuid(), date: '2027-02-12', locked: true }
+    data.tasks.push(...reviews, locked)
+    const { change } = run([{ op: 'goal', subjectId: ids.history, field: 'examDate', value }], data)
+    const next = after(data, change)
+    assert.ok(next.filter((t) => t.subjectId === ids.history && !protectedTask(t)).every((t) => t.date < value), value)
+    assert.ok(next.some((t) => t.id === locked.id && t.date === locked.date && t.startTime === locked.startTime))
+    // 늦춰졌으면 직전 10일 안으로 따라가고, 사라지지 않는다.
+    const end = value > END ? END : addDays(value, -1)
+    if (value > '2027-02-13') for (const r of reviews) { const t = next.find((x) => x.id === r.id); assert.ok(t && t.date >= addDays(end, -9) && t.date <= end, `${value} ${t?.date}`) }
+    assert.match(change.notes.join(), /직전 10일|마지막 10일/)
+    assert.ok(change.changes.every((c) => c.kind !== 'remove' || change.notes.some((n) => /계획에서 빠져요/.test(n))))
+  }
+})
+
+test('a slow model is stopped in time', async () => {
+  assert.equal(CHAT_PROMPT.timeout, 45_000)
+  // 기다리는 동안 프로세스가 끝나지 않게 붙잡는다.
+  const alive = setInterval(() => {}, 1000)
+  const never = (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  await assert.rejects(askWorkersAi({ account: 'a', token: 't', model: DEFAULT_MODEL, brief: '{}', prompt: { ...CHAT_PROMPT, timeout: 30 }, send: never }), (error) => error.reason === 'timeout' && error.billed)
+  clearInterval(alive)
+})
+
+test('cheering is left out of plain answers', () => {
+  const data = chatSample()
+  const said = (reply) => answerOf(data, today, read('뭐부터 할까?', { reply }), '').text
+  assert.equal(said('좋은 생각이에요! 단어부터 보세요. 응원할게요!'), '단어부터 보세요.')
+  assert.equal(said('응원할게요!'), '응원할게요!', 'never an empty answer')
 })
 
 test('the explanation always comes from the calculated change', () => {
@@ -357,7 +495,7 @@ test('the explanation always comes from the calculated change', () => {
   const said = read('내일은 쉴래', { ops: [{ op: 'rest', when: 'D1' }], reply: '일정 99개를 모두 옮겼어요. 짧게 자주 복습해 보세요.' }, { data })
   const { text, detail } = answerOf(data, today, said)
   assert.doesNotMatch(text, /99/)
-  assert.match(text, /짧게 자주 복습해 보세요/)
+  assert.doesNotMatch(text, /복습해 보세요/, 'the words of the model are not mixed into a change')
   assert.match(text, new RegExp(`${detail.changes.filter((c) => c.kind === 'move').length}개를 옮겨요`))
   assert.match(answerOf(data, today, read('음', { reply: '내일 일정을 옮겼어요' })).text, /아직 바뀌지 않았어요/)
   assert.equal(answerOf(data, today, read('내일 한도를 풀어 줘', { ops: [{ op: 'open', when: 'D1' }] })).detail.kind, 'note')

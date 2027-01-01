@@ -88,6 +88,17 @@ test('an approved chat change is checked again, recorded and undone as one', asy
   const status = async (id) => (await one('select status from ai_chat_messages where id = $1', [id])).status
   const task = async (id) => { await as('authenticated', alice); return one('select date::text, "startTime", "plannedMinutes", scope, done from study_tasks where id = $1', [id]) }
 
+  await t.test('an approved note keeps the earlier one, and undo brings it back exactly', async () => {
+    await as('authenticated', alice)
+    await db.query('update subjects set note = $2 where id = $1', [math, '문법 위주로\n단어는 아침에'])
+    const before = await snapshot()
+    const revision = await apply(await propose([{ op: 'goal', subjectId: math, field: 'note', value: '기출 먼저' }]))
+    await as('authenticated', alice)
+    assert.equal((await one('select note from subjects where id = $1', [math])).note, '문법 위주로\n단어는 아침에\n기출 먼저')
+    await undo(revision)
+    assert.equal(JSON.stringify(JSON.parse(await snapshot())[1]), JSON.stringify(JSON.parse(before)[1]))
+  })
+
   await t.test('moves, limits and rest days apply together and come back exactly', async () => {
     const before = await snapshot()
     const message = await propose([{ op: 'rest', from: day(4), to: day(4) }, { op: 'limit', from: day(1), to: day(1), minutes: 60 }, { op: 'overdue', from: day(1), to: day(10) }])

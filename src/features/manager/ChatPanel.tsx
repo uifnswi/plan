@@ -107,7 +107,7 @@ export function ChatPanel({ project, subjects, onFullPlan }: { project: Project;
           </div>
         )}
         {list.map((m) => <Message key={m.id} message={m} onFullPlan={onFullPlan} />)}
-        {asking && <><Said text={asking} /><p className="text-muted">일정을 살펴보고 있어요. 길면 1분쯤 걸려요.</p></>}
+        {asking && <><Said text={asking} /><Waiting /></>}
       </div>
       {reason && <p role="alert" className="mt-5 text-danger">{aiReasons[reason]}</p>}
       <div ref={end} />
@@ -128,6 +128,13 @@ export function ChatPanel({ project, subjects, onFullPlan }: { project: Project;
 }
 
 const Said = ({ text }: { text: string }) => <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-wash px-4 py-2.5 break-words whitespace-pre-line"><span className="sr-only">나: </span>{text}</p>
+
+/** 답을 기다리는 동안. 보통 몇 초면 오고, 늦어지면 늦어진다고 말한다. */
+function Waiting() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), 10_000); return () => clearTimeout(timer) }, [])
+  return <p className="text-pretty text-muted">{slow ? '평소보다 오래 걸리고 있어요. 1분 안에 답이 없으면 멈추고 알려 드려요. 일정은 그대로예요.' : '요청을 읽고 일정을 계산하고 있어요.'}</p>
+}
 
 function Message({ message: m, onFullPlan }: { message: AiChatMessage; onFullPlan: () => void }) {
   if (m.role === 'user') return <Said text={m.text} />

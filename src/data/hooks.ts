@@ -564,7 +564,9 @@ export function useSendChat() {
     onSuccess: async ({ used, reason }) => {
       if (used !== undefined) client.setQueryData<AiPlanStatus>(aiPlanStatus.queryKey, { reason: null, used })
       // 새 변경안이 다른 대화의 승인 전 변경안을 닫을 수 있어 모두 다시 읽는다.
-      if (!reason) await Promise.all(['ai-chats', 'ai-chat'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      const reread = Promise.all(['ai-chats', 'ai-chat'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      // 기다리기를 멈춘 사이 서버가 저장했을 수 있어 실패해도 읽지만, 안내를 늦추지는 않는다.
+      if (!reason) await reread
     },
   })
 }

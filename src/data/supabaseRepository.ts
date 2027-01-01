@@ -44,8 +44,10 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
 }
 
 /** AI 계획은 모두 이 함수를 거친다. Cloudflare 토큰은 서버에만 있다. */
-async function studyPlan<T extends { reason: AiPlanReason | null }>(body: Record<string, unknown>): Promise<T | { reason: 'unavailable' }> {
-  const { data, error } = await db().functions.invoke<T>('study-plan', { body })
+async function studyPlan<T extends { reason: AiPlanReason | null }>(body: Record<string, unknown>): Promise<T | { reason: 'unavailable' | 'timeout' }> {
+  // 서버는 대화 45초, 전체 계획 120초에 먼저 멈춘다. 서버의 답마저 오지 않을 때를 위한 시간이다.
+  const { data, error } = await db().functions.invoke<T>('study-plan', { body, timeout: body.action === 'chat' ? 60_000 : 150_000 })
+  if (error?.context?.name === 'AbortError') return { reason: 'timeout' }
   return error || !data ? { reason: 'unavailable' } : data
 }
 

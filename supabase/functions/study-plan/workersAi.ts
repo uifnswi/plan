@@ -18,8 +18,8 @@ export const MODELS: Record<string, Model> = {
 export const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
 export const MAX_OUTPUT = 8000
 /** 시키는 말과 답의 모양. 전체 계획과 대화가 같은 호출을 쓴다. */
-export interface Prompt { name: string; system: string; schema: object; maxOutput: number; strict: boolean }
-export const PLAN_PROMPT: Prompt = { name: 'study_plan', system: INSTRUCTIONS, schema: ANSWER_SCHEMA, maxOutput: MAX_OUTPUT, strict: true }
+export interface Prompt { name: string; system: string; schema: object; maxOutput: number; strict: boolean; /** 이보다 오래 걸리면 멈춘다(ms). */ timeout: number }
+export const PLAN_PROMPT: Prompt = { name: 'study_plan', system: INSTRUCTIONS, schema: ANSWER_SCHEMA, maxOutput: MAX_OUTPUT, strict: true, timeout: 120_000 }
 /** 무료 한도는 하루 10,000 Neurons. 같은 계정의 다른 사용과 반올림을 생각해 그 전에 멈춘다. */
 export const DAILY_NEURONS = 9000
 
@@ -56,7 +56,7 @@ export function errorOf(status: number, body: unknown): AiError {
   return new AiError('unavailable', status >= 500)
 }
 
-export async function askWorkersAi({ account, token, model, brief, prompt = PLAN_PROMPT, send = fetch, timeout = 120_000 }: {
+export async function askWorkersAi({ account, token, model, brief, prompt = PLAN_PROMPT, send = fetch, timeout = prompt.timeout }: {
   account: string; token: string; model: string; brief: string; prompt?: Prompt; send?: typeof fetch; timeout?: number
 }): Promise<Reply> {
   let response: Response
