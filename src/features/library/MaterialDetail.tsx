@@ -42,7 +42,7 @@ export function MaterialDetail({ material: m, subject, onEdit }: { material: Mat
         <PageFix material={m} pages={pages} />
         {countsLessons(m) ? <OldProgress material={m} /> : <ProgressForm material={m} pages={pages} />}
       </div>
-      <Contents material={m} subject={subject} />
+      <Contents key={m.id} material={m} subject={subject} />
     </section>
   )
 }
