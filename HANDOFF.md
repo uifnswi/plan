@@ -14,6 +14,15 @@
 - 과목별 최소 학습 빈도([#21](https://github.com/uifnswi/plan/issues/21))와 지난 기간 리포트·보관 이력([#17](https://github.com/uifnswi/plan/issues/17))은 2027-01-01에 배포했다. 운영 번들을 대체 응답으로 열어 확인했고, 로그인한 운영 계정에서는 확인이 남아 있다. 과목이나 프로젝트를 보관하고 다시 활성화했을 때 `archive_periods`에 이력이 남는지도 이때 본다. 집계 규칙과 한계는 [ARCHITECTURE.md](ARCHITECTURE.md)의 "지난 기간 리포트"에 있다.
 - 후속 작업: 직접 옮긴 일정의 지난 달성률([#24](https://github.com/uifnswi/plan/issues/24)), 지난 목표·쉬는 날·자료 진도의 이력([#25](https://github.com/uifnswi/plan/issues/25)), 동시에 돌릴 때 가끔 실패하는 강의 재생 테스트([#26](https://github.com/uifnswi/plan/issues/26))
 
+## PDF 본문 검색과 텍스트 레이어 (#35)
+
+브랜치 `feat/35-pdf-search`에 구현했다. 화면만 바뀌어 DB 마이그레이션, Edge Function, 환경변수 변경과 새 라이브러리가 없다. 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "PDF 본문 검색"에 있다.
+
+- **확인한 것**: 데스크톱 Chrome의 1440, 820, 390px 화면에서 한글(글꼴 포함·미포함), 영어, 숫자, 특수문자, 스캔 PDF, 90도 돌린 쪽, 4단계 확대의 강조 위치, 복사, 진도가 바뀌지 않는 것. 1,500쪽 PDF(5.7MB)는 처음 검색이 약 1.3초, 다시 검색이 약 0.3초였고 화면이 멈춘 시간은 가장 길어도 20ms 안팎이었다. 모두 만든 PDF로 잰 값이다.
+- **확인이 남은 것**: 실제 휴대전화의 자판·길게 눌러 선택하기와 Safari·Firefox, 실제 교재 PDF, 설치한 PWA의 오프라인 검색.
+- **한계**: 글꼴에 글자 정보가 잘못 들어 있는 PDF는 보이는 글과 꺼낸 글이 달라 찾지 못한다. 쪽이 바뀌면서 나뉜 낱말은 찾지 못한다. 검색으로 옮겨 간 쪽도 이어보기의 마지막 쪽으로 저장된다.
+- **다음 작업**: 형광펜과 필기.
+
 ## 코딩테스트 추천과 solved.ac 계정 연결 (#33)
 
 브랜치 `feat/33-problem-recommendation`([PR #34](https://github.com/uifnswi/plan/pull/34))에 구현했다. 2027-01-01에 마이그레이션 019와 020, Edge Function `solved-ac`를 운영에 적용했다. 기존 테이블 16개의 내용과 권한은 전후가 같았다. 순서와 앱 등록은 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"과 "solved.ac 계정 연결"에 있다.

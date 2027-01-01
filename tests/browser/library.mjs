@@ -39,6 +39,10 @@ const korean = pdf([...head(1, '/Font<</F1 5 0 R>>'), stream(`BT /F1 40 Tf 60 70
   '<</Type/Font/Subtype/CIDFontType0/BaseFont/HYSMyeongJo-Medium/CIDSystemInfo<</Registry(Adobe)/Ordering(Korea1)/Supplement 1>>/FontDescriptor 7 0 R>>',
   '<</Type/FontDescriptor/FontName/HYSMyeongJo-Medium/Flags 6/FontBBox[0 -148 1001 880]/ItalicAngle 0/Ascent 880/Descent -148/CapHeight 700/StemV 60>>'])
 
+/** 쪽마다 글이 다른 PDF. 글은 [x, y, 글] 줄의 목록이다. */
+const book = (pages, extra = '') => pdf(['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Kids[${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]/Count ${pages.length}>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ...pages.flatMap((lines, i) => [`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]${extra}/Contents ${5 + i * 2} 0 R/Resources<</Font<</F1 3 0 R>>>>>>`, stream(lines.map(([x, y, text, size = 20]) => `BT /F1 ${size} Tf ${x} ${y} Td (${text}) Tj ET`).join('\n'))])])
+
 const output = await mkdtemp(join(process.cwd(), '.planner-browser-files-'))
 const origin = `http://127.0.0.1:${process.env.PLANNER_PORT || 4178}`
 let server
@@ -321,7 +325,7 @@ const cases = {
     await page.goto(`${origin}/library/material`)
     await drawn(page)
     await page.getByRole('button', { name: '다음 쪽' }).click()
-    const width = () => page.locator('canvas').evaluate((canvas) => canvas.getBoundingClientRect().width)
+    const width = () => page.getByRole('img', { name: /쪽$/ }).locator('canvas').evaluate((canvas) => canvas.getBoundingClientRect().width)
     const before = await width()
     await page.getByRole('button', { name: '크게' }).click()
     await page.waitForFunction((w) => document.querySelector('canvas').getBoundingClientRect().width > w, before)
@@ -331,6 +335,157 @@ const cases = {
     assert.equal(state.material.completed, 2)
     assert.equal(state.downloads <= 2, true, 'saving progress must not download the file again')
     await shot(page, 'reader-390')
+    await context.close()
+  },
+  async searches() {
+    const source = await (await browser.newContext()).newPage()
+    await source.setContent(`<style>body{font:28px Malgun Gothic,sans-serif}section{break-after:page}</style>
+      <section>조선의 건국 1392년<p>학습 계획을 세운다</section><section>임진왜란 <b>1592</b>년, 조선 수군<p>f(x) = a*b [TOEIC] 100%</section><section>Toeic 시험과 조선 후기</section>`)
+    const korean3 = await source.pdf()
+    const jpeg = await source.screenshot({ type: 'jpeg' })
+    const size = source.viewportSize()
+    await source.context().close()
+    const scan = pdf([...head(30, '/XObject<</I 5 0 R>>'), stream('595 0 0 400 0 300 cm /I Do'), stream(jpeg, `/Type/XObject/Subtype/Image/Width ${size.width}/Height ${size.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`)])
+    const field = (page) => page.getByLabel('본문에서 찾을 말')
+    const status = (page) => page.getByRole('search').getByRole('status')
+    const says = async (page, text) => status(page).filter({ hasText: text }).waitFor().catch(async () => { throw new Error(`expected "${text}", got "${await status(page).innerText()}"`) })
+    const at = (page, n) => page.getByRole('img', { name: `한국사 기본서 ${n}쪽` }).waitFor()
+    const ready = (page) => page.locator('.pdf-text span').first().waitFor({ state: 'attached' })
+
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1100 }, { width: 390, height: 844 }]) {
+      const { context, page, state } = await open({ ...file('a.pdf', korean3), viewport, material: { total: 3, completed: 1 } })
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      await page.goto(`${origin}/library/material`)
+      await at(page, 2)
+      await ready(page)
+      if (viewport.width === 390) await page.getByRole('button', { name: '본문 검색' }).click()
+      else await page.keyboard.press('Control+f')
+      await says(page, '찾을 말을 적어 주세요')
+      assert.equal(await field(page).evaluate((el) => el === document.activeElement), true)
+      await field(page).fill('조선')
+      await says(page, '3개 중 2번째')
+      await at(page, 2)
+      await page.locator('.pdf-hit-now').waitFor()
+      await shot(page, `pdf-search-${viewport.width}`)
+      await field(page).press('Enter')
+      await says(page, '3개 중 3번째'); await at(page, 3)
+      await page.getByRole('button', { name: '다음 결과' }).click()
+      await says(page, '3개 중 1번째'); await at(page, 1)
+      await field(page).press('Shift+Enter')
+      await says(page, '3개 중 3번째')
+      await page.getByRole('button', { name: '이전 결과' }).click()
+      await says(page, '3개 중 2번째'); await at(page, 2)
+      for (const [query, result] of [['toeic', '2개 중 1번째'], ['1592년', '1개 중 1번째'], ['(x) = a*b [', '1개 중 1번째'], ['100%', '1개 중 1번째'], ['학습 계획', '1개 중 1번째'], ['고려', '일치하는 내용이 없어요'], ['   ', '찾을 말을 적어 주세요']]) {
+        await field(page).fill(query)
+        await says(page, result)
+      }
+      assert.equal(await page.locator('.pdf-hit').count(), 0)
+      await field(page).fill('고려'); await says(page, '일치하는 내용이 없어요')
+      await shot(page, `pdf-search-none-${viewport.width}`)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await field(page).press('Escape')
+      await page.getByRole('search').waitFor({ state: 'detached' })
+      await page.waitForTimeout(3300)
+      assert.deepEqual(state.patches.filter((patch) => 'completed' in patch || 'sections' in patch), [], 'searching and moving does not change study progress')
+      assert.equal(state.material.completed, 1)
+      assert.ok(state.saves.length > 0 && state.saves.every(([item]) => item === 'pdf'), 'the last viewed page is still saved')
+      assert.equal(await page.getByRole('button', { name: /쪽까지 공부했어요$|1쪽까지 저장됨/ }).count(), 1)
+
+      if (viewport.width === 1440) {
+        await page.getByLabel('쪽 번호').fill('3'); await page.getByLabel('쪽 번호').press('Enter')
+        const words = page.locator('.pdf-text span', { hasText: 'Toeic' })
+        await words.waitFor({ state: 'attached' })
+        const box = await words.boundingBox()
+        await page.mouse.move(box.x + 1, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 300, box.y + 300, { steps: 8 })
+        await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 })
+        await page.mouse.up()
+        await page.keyboard.press('Control+c')
+        assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Toeic/)
+        // 글자를 고르는 중에 Shift와 방향키를 눌러도 쪽이 넘어가지 않는다.
+        await page.keyboard.press('Shift+ArrowLeft')
+        await at(page, 3)
+      }
+      await context.close()
+    }
+
+    // Helvetica의 글자 폭으로 계산한 자리와 강조한 자리를 비교한다.
+    const place = async (page) => page.evaluate(() => {
+      const sheet = document.querySelector('.pdf-text').parentElement.getBoundingClientRect()
+      const canvas = document.querySelector('canvas').getBoundingClientRect()
+      const hit = document.querySelector('.pdf-hit').getBoundingClientRect()
+      return { left: (hit.left - sheet.left) / sheet.width, width: hit.width / sheet.width, middle: (hit.top + hit.height / 2 - sheet.top) / sheet.height, off: Math.abs(canvas.width - sheet.width) + Math.abs(canvas.height - sheet.height), scale: sheet.width }
+    })
+    const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 0.012, `${label}: ${actual} is not ${expected}`)
+    for (const [turned, expected] of [['', { left: 160.04 / 595, width: 88.96 / 595, middle: (842 - 712) / 842 }], ['/Rotate 90', { center: 712 / 842, middle: (160.04 + 44.48) / 595 }]]) {
+      const { context, page } = await open({ ...file('a.pdf', book([[[60, 700, 'Plain page', 40]]], turned)), viewport: { width: 390, height: 844 } })
+      await page.goto(`${origin}/library/material`)
+      await ready(page)
+      await page.getByRole('button', { name: '본문 검색' }).click()
+      await field(page).fill('page'); await says(page, '1개 중 1번째')
+      let scale = 0
+      for (let i = 0; i < 4; i++) {
+        const now = await place(page)
+        assert.ok(now.scale > scale && now.off < 2, 'the page, text and highlight grow together')
+        scale = now.scale
+        const seen = await page.locator('.pdf-hit-now').boundingBox()
+        assert.ok(seen.x + seen.width > 0 && seen.x < 390 && seen.y > 0 && seen.y < 844, 'the current result stays on screen')
+        if (expected.width) { near(now.left, expected.left, 'left'); near(now.width, expected.width, 'width') }
+        else near(now.left + now.width / 2, expected.center, 'center of a rotated page')
+        near(now.middle, expected.middle, `middle ${turned}`)
+        await shot(page, `pdf-search-zoom-${turned ? 'rotated-' : ''}${i}`)
+        if (i < 3) { await page.getByRole('button', { name: '크게' }).click(); await page.waitForFunction((w) => document.querySelector('.pdf-text').parentElement.getBoundingClientRect().width > w, scale) }
+      }
+      await page.setViewportSize({ width: 820, height: 844 })
+      await page.waitForFunction((w) => document.querySelector('.pdf-text').parentElement.getBoundingClientRect().width > w, scale)
+      near((await place(page)).middle, expected.middle, 'middle after resizing')
+      await context.close()
+    }
+
+    for (const [data, query, result] of [[korean, '넣지 않은 한글', '1개 중 1번째'], [scan, '조선', '글자 정보가 없는 스캔 PDF']]) {
+      const { context, page } = await open({ ...file('a.pdf', data), viewport: { width: 390, height: 844 } })
+      await page.goto(`${origin}/library/material`)
+      await drawn(page)
+      await page.getByRole('button', { name: '본문 검색' }).click()
+      if (data === scan) await says(page, result)
+      await field(page).fill(query); await says(page, result)
+      if (data === korean) assert.equal(await page.locator('.pdf-hit').count(), 1, 'pieces on one line are marked together')
+      await shot(page, data === scan ? 'pdf-search-scan-390' : 'pdf-search-no-font-390')
+      await context.close()
+    }
+  },
+  async searchesLargePdf() {
+    const pages = 1500
+    const large = book(Array.from({ length: pages }, (_, i) => Array.from({ length: 45 }, (_, n) => [40, 800 - n * 17, `Page ${i + 1} line ${n + 1} the quick brown fox studies ${n === 40 && i % 100 === 99 ? 'needle' : 'history'}`, 11])))
+    const { context, page, state } = await open({ ...file('a.pdf', large), viewport: { width: 390, height: 844 } })
+    await page.goto(`${origin}/library/material`)
+    await drawn(page)
+    assert.equal(await page.getByRole('img', { name: /쪽$/ }).locator('canvas').count(), 1, 'only the visible page is drawn')
+    await page.evaluate(() => {
+      window.gap = 0
+      let last = performance.now()
+      setInterval(() => { const now = performance.now(); window.gap = Math.max(window.gap, now - last); last = now }, 5)
+    })
+    const status = page.getByRole('search').getByRole('status')
+    const timed = async (query, text) => {
+      await page.evaluate(() => { window.gap = 0 })
+      const began = Date.now()
+      await page.getByLabel('본문에서 찾을 말').fill(query)
+      await status.filter({ hasText: text }).waitFor({ timeout: 60_000 })
+      return { ms: Date.now() - began, gap: Math.round(await page.evaluate(() => window.gap)) }
+    }
+    await page.getByRole('button', { name: '본문 검색' }).click()
+    const first = await timed('needle', /^15개 중 1번째/)
+    await page.getByRole('img', { name: '한국사 기본서 100쪽' }).waitFor()
+    const mark = await page.locator('.pdf-hit-now').boundingBox()
+    assert.ok(mark.y > 100 && mark.y + mark.height < 844, 'the result is scrolled into view')
+    const again = await timed('history', /^67485개 중/)
+    console.log(`     ${pages} pages, ${Math.round(large.length / 1024)}KB: first ${first.ms}ms (longest pause ${first.gap}ms), again ${again.ms}ms (${again.gap}ms)`)
+    assert.ok(first.gap < 300 && again.gap < 300, 'the screen does not freeze')
+    assert.ok(again.ms < first.ms, 'extracted text is reused')
+    assert.equal(await page.getByRole('img', { name: /쪽$/ }).locator('canvas').count(), 1)
+    assert.ok(state.downloads <= 2)
     await context.close()
   },
   async resumesPdf() {

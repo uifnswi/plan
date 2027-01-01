@@ -122,6 +122,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | ProblemResultSheet | 풀이 결과 네 가지와 푼 날, 공부한 시간(`src/features/coding`) |
 | TypeList | 유형마다 이름, 성공률 막대, 푼 횟수. 막대는 코딩테스트 과목 색 하나만 쓴다(`src/features/coding`) |
 | SolvedConnection | solved.ac 연결 상태, 티어, 마지막 동기화 시각, 동기화 버튼. 연결 창은 불러오는 것과 쓰는 곳을 먼저 보여 준다. solved.ac 로고와 티어 색은 쓰지 않는다(`src/features/coding`) |
+| PdfSearchBar | PDF 도구 모음 아래의 검색 줄. 찾는 말, 결과 순서와 개수, 이전·다음, 닫기(`src/features/library`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |
@@ -155,6 +156,12 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 - 큰 검은 버튼은 한 번에 하나다: 완료하고 다음 강의, 또는 다음 미완료 강의.
 - 모두 들었을 때만 과목 도형이 웃는다.
 - 적어 둔 값이 실제와 달라 사용자의 확인이 필요하면 butter 바탕으로 알리고, 확인 전에는 값을 바꾸지 않는다.
+
+## PDF 검색
+
+- 찾은 글자는 옅은 butter로 칠하고, 지금 결과는 ink 테두리로 구분한다. 칠해도 글자가 또렷해야 한다.
+- 선택한 글자는 옅은 ink로 칠해 찾은 글자와 구분한다.
+- 640px 미만에서 검색 줄을 열면 진도 저장 버튼을 잠시 숨겨 읽을 자리를 남긴다.
 
 ## 문장
 

@@ -1,0 +1,46 @@
+/* 그린 쪽 위에 글자를 투명하게 겹친다. 자리와 크기는 PDF.js의 TextLayer가 아래 변수로 정한다. */
+.pdf-text {
+  --min-font-size: 1;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  letter-spacing: normal;
+  /* PDF.js가 글자 폭을 잴 때의 글꼴 설정과 같아야 자리가 맞는다. */
+  font-feature-settings: normal;
+  font-weight: 400;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+.pdf-text[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+.pdf-text > span {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-text ::selection { background: rgb(32 32 32 / 0.25); color: transparent; }
+.pdf-text br::selection { background: transparent; }
+/* 글이 없는 곳까지 끌어도 쪽 전체가 선택되지 않게 막는다. */
+.pdf-text .pdf-text-end { position: absolute; inset: 100% 0 0; cursor: default; user-select: none; -webkit-user-select: none; }
+.pdf-text.selecting .pdf-text-end { top: 0; }
+
+.pdf-hit { position: absolute; border-radius: 2px; background: rgb(246 215 108 / 0.38); }
+/* 지금 결과는 테두리로 구분한다. 바깥의 밝은 선은 어두운 쪽에서도 보이게 한다. */
+.pdf-hit-now { outline: 2px solid var(--color-ink); outline-offset: 1px; box-shadow: 0 0 0 4px var(--color-paper); }
