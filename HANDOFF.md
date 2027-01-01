@@ -10,9 +10,19 @@
 - 운영 계정으로 삭제 후 기록 보존, 내보내기, 보관·다시 활성화를 확인하는 작업이 남아 있다. 내장 DB와 브라우저 테스트는 예시 데이터나 대체 응답으로 검증한다.
 - 실제 YouTube 이어보기는 시작 위치까지 확인했다. 실제 재생 중 위치 저장과 광고, 기기 간 이어보기는 확인이 남아 있다.
 - 휴대전화 설치·오프라인 동기화, 운영에서 6MB 초과 업로드 중단 후 재개, Firefox·화면 낭독기 검증이 남아 있다.
-- Supabase Auth Site URL이 운영 주소인지 다시 확인한다. 국립중앙도서관 조회는 `NLK_API_KEY` 등록과 실제 ISBN 검증이 남아 있다. 앱 안에서 AI 계획을 만들거나 수정하는 기능은 OpenAI 승인 대기 상태다.
+- Supabase Auth Site URL이 운영 주소인지 다시 확인한다. 국립중앙도서관 조회는 `NLK_API_KEY` 등록과 실제 ISBN 검증이 남아 있다. ChatGPT 연결은 OpenAI 승인 대기 상태다.
 - 과목별 최소 학습 빈도([#21](https://github.com/uifnswi/plan/issues/21))와 지난 기간 리포트·보관 이력([#17](https://github.com/uifnswi/plan/issues/17))은 2027-01-01에 배포했다. 운영 번들을 대체 응답으로 열어 확인했고, 로그인한 운영 계정에서는 확인이 남아 있다. 과목이나 프로젝트를 보관하고 다시 활성화했을 때 `archive_periods`에 이력이 남는지도 이때 본다. 집계 규칙과 한계는 [ARCHITECTURE.md](ARCHITECTURE.md)의 "지난 기간 리포트"에 있다.
 - 후속 작업: 직접 옮긴 일정의 지난 달성률([#24](https://github.com/uifnswi/plan/issues/24)), 지난 목표·쉬는 날·자료 진도의 이력([#25](https://github.com/uifnswi/plan/issues/25)), 동시에 돌릴 때 가끔 실패하는 강의 재생 테스트([#26](https://github.com/uifnswi/plan/issues/26))
+
+## Workers AI 학습 계획 (#44)
+
+브랜치 `feat/44-workers-ai-plan`에 구현했다. **운영에는 아무것도 적용하지 않았다.** 마이그레이션 021, 시크릿 2개, 함수 배포가 필요하며 순서는 [DEPLOYMENT.md](DEPLOYMENT.md)의 "Workers AI 학습 계획", 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "AI 학습 계획"에 있다.
+
+- **확인한 것**: 배치 규칙(무작위 60번), 저장 전 검사, 사용량 장부, 권한은 단위 테스트와 내장 DB로, 화면은 대체 응답으로 확인했다. 함수 본체는 Deno에서 Supabase와 Workers AI를 대체해 실행했다.
+- **실제 모델**: 네 모델을 한 번씩 불렀다. 결과와 원인은 ARCHITECTURE.md의 "모델 비교"에 있다. GPT-OSS 두 모델은 후보에서 뺐다.
+- **기본 모델**: Gemma와 GLM을 세 번씩 더 재고 Gemma 4로 확정했다.
+- **미리보기**: 시험 직전 복습과 실전 연습을 먼저 넣고, 목표일까지 부족한 시간과 남는 분량을 알린다. Cloudflare 계정이 Workers Free인지도 확인이 필요하다.
+- **한계**: 기존 일정을 교체하지 않고 더하기만 한다. 말로 일부만 고치는 요청은 아직 없다.
 
 ## PDF 본문 검색과 텍스트 레이어 (#35)
 

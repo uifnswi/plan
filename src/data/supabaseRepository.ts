@@ -10,7 +10,7 @@ import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
 import type {
-  ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
+  AiPlan, AiPlanReason, AiPlanStatus, ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
 } from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
@@ -41,6 +41,12 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
     rows.push(...next)
     if (next.length < 500) return rows
   }
+}
+
+/** AI 계획은 모두 이 함수를 거친다. Cloudflare 토큰은 서버에만 있다. */
+async function studyPlan<T extends { reason: AiPlanReason | null }>(body: Record<string, unknown>): Promise<T | { reason: 'unavailable' }> {
+  const { data, error } = await db().functions.invoke<T>('study-plan', { body })
+  return error || !data ? { reason: 'unavailable' } : data
 }
 
 /** solved.ac 요청은 모두 이 함수를 거친다. 로그인한 계정의 토큰만 서버가 쓴다. */
@@ -366,18 +372,23 @@ export const supabaseRepository: PlannerRepository = {
   getAiConnection: async () => ({ provider: 'chatgpt', status: 'unavailable' }),
   listExampleRequests: async () => [],
   async listPlanHistory() {
-    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids,kind,restored_at')
+    const rows = await page((from, to) => db().from('plan_revisions').select('id,created_at,task_ids,kind,source,restored_at')
       .order('created_at', { ascending: false }).order('id').range(from, to))
     return rows.map((row) => ({
       id: row.id,
       date: new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(row.created_at)),
-      request: row.restored_at ? '미완료 일정 재조정 복구됨' : row.kind === 'replan' ? '미완료 일정 재조정' : 'JSON 계획 가져오기',
+      request: row.restored_at ? '미완료 일정 재조정 복구됨' : row.kind === 'replan' ? '미완료 일정 재조정' : row.source === 'ai' ? 'AI로 만든 계획' : 'JSON 계획 가져오기',
       changeCount: row.task_ids.length,
       result: 'approved',
-      source: 'import',
+      source: row.source === 'ai' ? 'ai' : 'import',
       canRestore: row.kind === 'replan' && !row.restored_at,
     }))
   },
+  async getAiPlanStatus() {
+    return { used: 0, ...await studyPlan<AiPlanStatus>({ action: 'status' }) }
+  },
+  createAiPlan: (projectId, request) => studyPlan<{ reason: AiPlanReason | null; plan?: AiPlan; used?: number }>({ action: 'create', projectId, ...request }),
+  saveAiPlan: (projectId, request, entries) => studyPlan<{ reason: AiPlanReason | null }>({ action: 'save', projectId, ...request, entries }),
   requestProposal: async () => { throw new Error('공식 ChatGPT 연결이 필요해요.') },
   resolveProposal: async () => { throw new Error('승인할 제안이 없어요.') },
 }

@@ -357,3 +357,32 @@ export interface PlanHistoryItem {
   source: PlanProposal['source']
   canRestore?: boolean
 }
+
+/** Workers AI로 계획을 만들 수 없는 이유. no_server는 예시 모드처럼 부를 서버가 없다는 뜻이다. */
+export type AiPlanReason =
+  | 'no_server' | 'key_required' | 'key_invalid' | 'limit' | 'running' | 'busy' | 'timeout' | 'unavailable'
+  | 'nothing' | 'no_room' | 'bad_answer' | 'changed'
+export interface AiPlanStatus {
+  reason: AiPlanReason | null
+  /** 오늘 무료 한도에서 쓴 비율 0~1 */
+  used: number
+}
+export interface AiPlanRequest { today: string; from: string; dailyMinutes: number; startTime: string }
+export interface AiPlan {
+  entries: NewTask[]
+  /** AI가 쓴 글 */
+  summary: string
+  reasons: { subjectId: SubjectId; text: string }[]
+  /** 기간 안에 넣지 못한 분량 */
+  leftovers: { materialId: string; amount: string }[]
+  /** 최소 학습 빈도를 채우지 못하는 주의 수 */
+  lowFrequency: { subjectId: SubjectId; weeks: number }[]
+  /** 백준 하루 목표를 다 넣지 못한 날의 수 */
+  shortProblemDays: number
+  /** 하루 목표는 있는데 문제를 넣을 과목을 정하지 않았다. */
+  noCodingSubject: boolean
+  /** 과목마다 목표일(시험 전날 또는 계획의 마지막 날)까지 끝낼 수 있는지 서버가 잰 값 */
+  goals: { subjectId: SubjectId; examDate: string | null; until: string; shortMinutes: number; extraPerDay: number; prepMinutes: number | null }[]
+  /** 최근 4주에 실제로 공부한 하루 평균보다 계획이 훨씬 많을 때만 있다. */
+  heavy: { actualMinutes: number; plannedMinutes: number } | null
+}

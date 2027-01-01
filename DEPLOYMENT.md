@@ -103,6 +103,32 @@ GitHub 기본 브랜치를 `develop`으로 바꾸기 전에 기존 PR의 base, �
 
 API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer/docs)에 있습니다. 검색 한 번은 3단위이고 앱마다 초당 2단위씩 회복됩니다.
 
+## Workers AI 학습 계획
+
+**운영에는 아직 적용하지 않았습니다.** 마이그레이션 `202701010021_ai_plan.sql` → 시크릿 등록 → `study-plan` 함수 배포 → `develop` 병합 순서로 진행합니다. 새 화면은 `plan_revisions.source`를 읽으므로 마이그레이션이 없으면 AI 매니저가 열리지 않습니다. 예전 화면은 적용한 뒤에도 그대로 동작합니다.
+
+- 021이 하는 일: 표 `ai_requests`와 함수 4개를 만들고 `plan_revisions`에 기본값이 `import`인 열 `source`를 더합니다. 기존 행의 다른 값, 정책, 함수는 바꾸지 않습니다.
+- 되돌릴 때는 이전 화면으로 배포합니다. 표와 열은 남겨 두어도 됩니다. AI만 끄려면 시크릿 `CLOUDFLARE_AI_TOKEN`을 지웁니다.
+
+1. Cloudflare 대시보드의 Workers & Pages에서 계정 요금제가 **Workers Free**인지 확인합니다. Free에서는 한도를 넘으면 오류로 끝나고 요금이 없습니다. Paid에서는 10,000 Neurons를 넘는 만큼 요금이 나옵니다. 앱은 하루 9,000에서 멈추지만 같은 계정의 다른 Workers AI 사용량은 셀 수 없습니다.
+2. Workers AI 화면의 **Use REST API**에서 Workers AI 토큰을 만듭니다. 권한은 `Workers AI - Read`와 `Workers AI - Edit`만, 대상은 이 계정만 고릅니다.
+3. (2027-01-01에 마쳤고 Gemma 4로 정했습니다. 모델을 바꿀 때만 다시 합니다.) 모델을 견줍니다. 네 모델을 한 번씩 부르며 가장 많이 써도 약 1,600 Neurons입니다.
+
+   ```sh
+   CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰 node --experimental-strip-types tests/ai/compare-models.mjs
+   ```
+
+   뒤에 `gemma,glm 3`을 붙이면 두 모델만 세 번씩 부릅니다(많아도 약 1,720 Neurons). `--replay 폴더`는 저장한 답을 모델 호출 없이 다시 배치합니다.
+4. Supabase Secrets에 등록하고 함수를 배포합니다. `VITE_` 환경변수나 저장소에는 넣지 않습니다. 모델을 바꿀 때만 `WORKERS_AI_MODEL`을 등록합니다.
+
+   ```sh
+   npx supabase secrets set CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰
+   npx supabase functions deploy study-plan
+   ```
+5. 계획을 만들어 미리 보고, 취소하면 일정이 그대로인지, 승인하면 더해지기만 하는지 봅니다. Supabase 무료 플랜의 함수는 150초에 끊기므로 앱은 120초에서 멈춥니다.
+
+AI Gateway는 쓰지 않습니다. 로그나 캐시를 켜면 보낸 글이 저장될 수 있습니다.
+
 ## Cloudflare Pages
 
 Pages에 GitHub 저장소를 연결하고 Node.js 22.19 이상, 빌드 명령 `npm run build`, 출력 폴더 `dist`를 설정합니다. 기본 `pages.dev` 도메인을 사용합니다. 빌드 환경에 `VITE_DATA_SOURCE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`와 `VITE_PUSH_VAPID_PUBLIC_KEY`를 등록합니다. Vite 공개 환경변수에는 서비스 역할 키나 OAuth 시크릿을 넣지 않습니다. [Cloudflare Pages React 가이드](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
