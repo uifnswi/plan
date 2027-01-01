@@ -10,6 +10,7 @@ import { routes, SOLVED_CALLBACK } from './app/routes'
 import { Shell } from './app/Shell'
 import { Toaster } from './components/Toaster'
 import { TimerProvider } from './features/timer/TimerProvider'
+import { trackInputMode } from './lib/inputMode'
 import { AuthPage } from './pages/AuthPage'
 import './styles/index.css'
 
@@ -64,6 +65,8 @@ const router = createBrowserRouter([
 ])
 
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 }, mutations: { networkMode: 'always' } } })
+
+trackInputMode()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

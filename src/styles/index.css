@@ -49,6 +49,10 @@
   ::selection { background: var(--color-butter); }
 }
 
+/* 초점 테두리는 키보드로 옮길 때만 보인다(src/lib/inputMode.ts). 유틸리티보다 앞서도록 레이어 밖에 둔다. */
+html[data-pointer] :focus-visible,
+html[data-pointer] .wheel:focus-visible + div { outline: none; }
+
 /* 하루의 조각이 바닥에 내려앉는 첫 장면. 화면 전체에서 자동으로 움직이는 것은 이것 하나뿐이다. */
 @keyframes drop {
   from { transform: translateY(-420px) rotate(-40deg); }
