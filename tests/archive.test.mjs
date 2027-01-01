@@ -131,7 +131,10 @@ test('archiving hides a subject or project from planning and alerts but keeps ev
   await newTask(history, 'new', today, '20:00')
 
   // 다시 활성화하면 처음처럼 쓴다.
+  const archivedRows = await snapshot()
   await archive(math, false)
+  assert.deepEqual(await snapshot(), archivedRows, 'reactivating changes no record')
+  assert.equal((await rows('select id from study_sessions where ended_at is null')).length, 0, 'the stopped timer stays stopped')
   await newTask(math, 'again', today, '21:00')
   assert.equal((await alerts(exam)).filter((kind) => kind === 'exam').length, 3)
 

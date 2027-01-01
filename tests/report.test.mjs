@@ -36,6 +36,17 @@ test('an archived subject keeps its study time and stops counting plans from the
   assert.equal(after.streakDays, before.streakDays)
 })
 
+// 다시 활성화하면 보관한 적 없는 것과 같다. 보관한 동안의 미완료 일정도 다시 달성률에 들어간다.
+test('reactivating restores the plans that were left out and never changes the study time', () => {
+  const before = report(null)
+  const archived = report(new Date(2027, 0, 13, 12).toISOString())
+  const again = report(null)
+  assert.deepEqual(again, before)
+  const studied = (r) => [r.soFar.studiedMinutes, r.previousStudiedMinutes, r.streakDays, r.buckets.map((b) => b.studiedMinutes), r.bySubject.map((b) => b.studiedMinutes)]
+  assert.deepEqual(studied(archived), studied(before))
+  assert.deepEqual([archived.soFar.doneCount, archived.soFar.taskCount, again.soFar.doneCount, again.soFar.taskCount], [1, 3, 1, 5])
+})
+
 test('permanent deletion counts only what will disappear', () => {
   const file = { type: 'file', name: 'a.pdf', mimeType: 'application/pdf' }
   const all = { subjects: [{ id: 'math' }, { id: 'english' }], tasks, kept, problems: 7, materials: [{ id: 'a', subjectId: 'math', content: file }, { id: 'b', subjectId: 'english', content: null }] }
