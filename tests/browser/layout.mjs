@@ -56,7 +56,7 @@ const materials = [
 const task = { materialId: null, sectionId: null, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0, locked: false, subjects: { projectId: 'project' } }
 const tasks = Array.from({ length: 90 }, (_, i) => ({
   ...task, id: `task-${i}`, subjectId: `subject-${i % subjects.length}`, materialId: i % 3 ? null : 'pdf', date: i < 12 ? today : day((i % 40) - 18), title: i % 2 ? LONG : UNBROKEN, scope: i % 2 ? UNBROKEN : LONG,
-  startTime: `${String(8 + (i % 13)).padStart(2, '0')}:30`, plannedMinutes: 30 + (i % 5) * 60, studiedSeconds: i % 4 === 0 ? 5400 : 0, done: i % 6 === 5, doneOn: i % 6 === 5 ? day(i < 12 ? 0 : (i % 40) - 18) : null,
+  startTime: `${String(8 + (i % 13)).padStart(2, '0')}:30`, plannedMinutes: 30 + (i % 5) * 60, studiedSeconds: i % 4 === 0 ? 5400 : 0, done: i % 6 === 5, doneOn: i % 6 === 5 ? day(i < 12 ? 0 : (i % 40) - 18) : null, repeatId: 'group',
 }))
 const tables = {
   projects: [project, { ...project, id: 'other', name: UNBROKEN }, { ...project, id: 'finished', status: 'completed', name: LONG }],
@@ -244,6 +244,14 @@ async function run(browser, size) {
       await page.locator('dialog[open]').getByRole('button', { name: '고정 일정' }).click(); await inDialog('calendar fixed', true)
       await button('일간', true).click(); await page.waitForTimeout(200)
       await page.locator('main .cursor-pointer.text-ink').first().click(); await inDialog('calendar editor', true)
+      for (const action of ['change', 'delete']) {
+        await page.locator('main .cursor-pointer.text-ink').first().click()
+        if (action === 'change') { await page.getByLabel('할 공부').fill(UNBROKEN); await page.locator('dialog[open] input[name=plannedMinutes]').fill('600') }
+        await page.locator('dialog[open]').getByRole('button', { name: action === 'change' ? '저장하기' : '일정 삭제', exact: true }).click()
+        await page.getByRole('radio', { name: /전체 반복 일정/ }).check()
+        await page.locator('dialog[open] dl').waitFor()
+        await inDialog(`calendar repeat ${action}`)
+      }
     },
     async goals() { await go('/goals'); await check('goals'); await bottom('goals'); await button(/목표 수정/).click(); await inDialog('goals editor', true); await button(/목표 수정/).click(); await permanent('goals delete') },
     async projects() { await go('/projects'); await check('projects'); await bottom('projects'); await button(/ 수정$/).click(); await inDialog('projects editor', true); await button(/ 수정$/).click(); await permanent('projects delete') },

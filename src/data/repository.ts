@@ -1,6 +1,7 @@
 import type { ExportSource } from './exportData'
 import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
+import type { EventChange, EventTarget, RepeatGuards, TaskChange, TaskTarget } from './repeats'
 import type {
   Account, AiConnection, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
   PlanProposal, Project, Report, ReportPeriod, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
@@ -45,13 +46,20 @@ export interface PlannerRepository {
   /** 공부한 시간과 타이머 기록은 listKeptRecords에 남긴다. */
   deleteTask(id: string): Promise<void>
   listKeptRecords(projectId: string): Promise<KeptRecord[]>
+  /** 같은 내용의 일정을 날짜마다 만들어 한 묶음으로 저장한다. 하루라도 넣을 수 없으면 하나도 만들지 않는다. */
+  createRepeatedTasks(projectId: string, input: NewTask, dates: string[]): Promise<void>
+  /** 반복 묶음에서 일정 값만으로는 알 수 없는 보호 대상 */
+  getRepeatGuards(projectId: string, repeatId: string): Promise<RepeatGuards>
+  /** 미리 본 일정을 한 번에 바꾸고, change가 null이면 지운다. 미리 본 뒤에 달라졌거나 넣을 수 없으면 하나도 바꾸지 않는다. */
+  changeRepeatedTasks(projectId: string, targets: TaskTarget[], change: TaskChange | null): Promise<void>
   addStudyTime(taskId: string, seconds: number): Promise<StudyTask>
   listFixedEvents(from: string, to: string): Promise<FixedEvent[]>
-  /** repeatUntil이 있으면 그날까지 매주 같은 요일에 만든다. */
-  createFixedEvent(input: NewFixedEvent, repeatUntil: string | null): Promise<void>
+  /** 날짜가 여럿이면 한 묶음으로 저장한다. */
+  createFixedEvents(input: NewFixedEvent, dates: string[]): Promise<void>
   updateFixedEvent(id: string, patch: Partial<NewFixedEvent>): Promise<FixedEvent>
-  /** following이면 이 일정부터 뒤로 반복되는 일정을 모두 지운다. */
-  deleteFixedEvent(id: string, scope: 'one' | 'following'): Promise<void>
+  deleteFixedEvent(id: string): Promise<void>
+  /** changeRepeatedTasks와 같다. 겹치는 시간은 막지 않는다. */
+  changeRepeatedEvents(targets: EventTarget[], change: EventChange | null): Promise<void>
 
   listMaterials(projectId: string): Promise<Material[]>
   createMaterial(input: NewMaterial): Promise<Material>

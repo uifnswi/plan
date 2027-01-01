@@ -50,6 +50,9 @@ Supabase SDK가 서비스 계정의 세션으로 PostgreSQL Data API와 Storage�
 - `restore_replan(revision_id)`는 재조정 직후의 날짜와 시간으로 남아 있는 일정을 이전 날짜와 시간으로 복구하고 잠급니다. 완료되거나 공부 시간이 쌓였거나 날짜가 바뀐 일정이 있으면 일괄 복구를 거부합니다.
 - `apply_study_plan(project_id, entries, daily_minutes, from_date, to_date, replace_ids)`는 선택 기간의 반복·가져오기·교체에 사용합니다. 선택 필드 `sectionId`를 검증합니다. 교체는 명시한 ID만 대상으로 하며 완료·잠금·학습 세션 존재 시 실패합니다.
 - `control_study_timer`의 `break` 액션은 진행 중인 공부 시간을 닫고 휴식 세션을 시작합니다. `correct_study_session`은 완료된 공부 세션의 인정 초를 수정하며 호출자가 본 인정 초가 이미 바뀐 경우 실패합니다.
+- `create_repeated_tasks(project_id, entries)`는 `apply_study_plan`과 같은 검사를 거쳐 일정을 만들고 같은 `repeatId`를 넣습니다. 하나라도 넣을 수 없으면 만들지 않습니다.
+- `change_repeated_tasks(project_id, targets, change, today)`는 한 묶음의 미완료 일정을 함께 바꿉니다. `targets`는 `id`와 미리 본 `date`, `startTime`, `plannedMinutes`입니다. `change`는 `dayShift`(일), `startTime`, `plannedMinutes`, `title`, `scope`, `locked`와 함께 보내야 하는 `subjectId`·`materialId`·`sectionId`이고, `null`이면 삭제합니다. 미리 본 값과 다르거나 보호 대상이면 `preview again`, 새로 겹치거나 기간·휴식일·시험일·가용 시간을 벗어나면 `conflicts` 오류로 모두 되돌립니다.
+- `change_repeated_events(targets, change)`는 고정 일정의 묶음을 같은 방식으로 바꾸거나 지웁니다. `targets`에는 `endTime`을 쓰고, `change`는 `dayShift`, `title`과 함께 보내는 `startTime`·`endTime`입니다. 겹침은 검사하지 않습니다.
 - `storage_usage()`는 전체 사용량, 본인 사용량, 무료 용량, 파일당 한도를 바이트로 반환합니다. 다른 계정의 파일 정보는 반환하지 않습니다.
 - `unused_material_files()`는 어느 자료에도 연결되지 않고 한 시간이 지난 본인 파일의 경로를 반환합니다. 삭제는 앱이 Storage API로 합니다. SQL로 행만 지우면 파일이 남습니다.
 - `claim_push_notifications`는 서비스 역할만 실행할 수 있습니다. 사용자 시간대의 알림 창을 계산하고, 구독별·이벤트별 중복 발송을 억제합니다.

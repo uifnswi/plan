@@ -52,6 +52,8 @@ export interface StudyTask {
   /** 끝내면서 직접 적은 시간. doneOn의 공부로 센다. */
   loggedSeconds: number
   locked?: boolean
+  /** 반복으로 함께 만든 일정끼리 같은 값. 한 번뿐이거나 묶음을 저장하기 전에 만들었으면 null */
+  repeatId?: string | null
 }
 
 /** 지운 일정에 남아 있던 공부 시간. 계획으로는 세지 않고 공부한 시간으로만 센다. */
@@ -119,7 +121,7 @@ export interface FixedEvent {
   repeatId: string | null
 }
 
-export type NewTask = Omit<StudyTask, 'id' | 'studiedSeconds' | 'done' | 'doneOn' | 'loggedSeconds'>
+export type NewTask = Omit<StudyTask, 'id' | 'studiedSeconds' | 'done' | 'doneOn' | 'loggedSeconds' | 'repeatId'>
 export type TaskPatch = Partial<NewTask & Pick<StudyTask, 'done' | 'doneOn' | 'loggedSeconds'>>
 export type NewFixedEvent = Omit<FixedEvent, 'id' | 'repeatId'>
 export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate' | 'availableMinutes' | 'autoReplan' | 'dailyProblemMinimum'>

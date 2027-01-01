@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
@@ -11,14 +11,21 @@ import { TimePicker } from '@/components/TimePicker'
 import { useActiveProject, useCreateTask, useDeleteTask, useMaterials, useSubjects, useToday, useUpdateTask } from '@/data/hooks'
 import { scopeProblem } from '@/data/pages'
 import { doneIds, sectionChoices } from '@/data/progress'
-import type { StudyTask, TaskSlot } from '@/data/types'
-import { importStudyPlan } from '@/data/supabaseRepository'
+import { taskChangeOf, type TaskChange } from '@/data/repeats'
+import type { NewTask, StudyTask, TaskSlot } from '@/data/types'
 import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { TimerRecords } from '@/features/timer/TimerRecords'
 import { StudyLog } from '@/features/today/StudyLog'
 import { dateRange, duration, shortDate, daysBetween } from '@/lib/date'
 import { notify } from '@/lib/notify'
+import { NewTasksReview, TaskScope } from './RepeatReview'
+
+/** 저장하기 전에 확인할 반복 일정 */
+type Step =
+  | { kind: 'add'; input: NewTask; dates: string[] }
+  | { kind: 'change'; change: TaskChange; patch: Partial<NewTask> }
+  | { kind: 'delete' }
 
 /** 일정 추가와 수정에 함께 쓴다. */
 export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slot?: TaskSlot; top?: ReactNode; onClose: () => void }) {
@@ -38,15 +45,7 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
   const [sectionId, setSectionId] = useState(task?.sectionId ?? '')
   const [repeat, setRepeat] = useState<'none' | 'day' | 'week'>('none')
   const [repeatUntil, setRepeatUntil] = useState(project.endDate)
-  const client = useQueryClient()
-  const recurring = useMutation({
-    mutationFn: (input: Parameters<typeof importStudyPlan>[1]) => importStudyPlan(project.id, input, 1440, input[0]!.date, repeatUntil),
-    onSuccess: async () => {
-      await Promise.all(['tasks', 'subjects', 'report', 'plan-history'].map((key) => client.invalidateQueries({ queryKey: [key] })))
-      notify('반복 일정을 추가했어요.')
-      onClose()
-    },
-  })
+  const [step, setStep] = useState<Step | null>(null)
   const selected = materials.find((m) => m.id === materialId && m.subjectId === subjectId)
   const [showDone, setShowDone] = useState(false)
   // 이미 연결했거나 방금 고른 항목은 완료했어도 목록에서 빼지 않는다.
@@ -74,9 +73,14 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
         notify('반복 기간은 시작일부터 최대 365일까지 선택해 주세요.')
         return
       }
-      recurring.mutate(dateRange(input.date, repeatUntil)
-        .filter((_, index) => repeat === 'day' || index % 7 === 0)
-        .map((date) => ({ ...input, date })))
+      const dates = dateRange(input.date, repeatUntil).filter((_, index) => repeat === 'day' || index % 7 === 0)
+      setStep({ kind: 'add', input, dates })
+      return
+    }
+    if (task?.repeatId) {
+      const change = taskChangeOf(task, input)
+      if (change) setStep({ kind: 'change', change, patch: input })
+      else onClose()
       return
     }
     if (task) update.mutate({ id: task.id, patch: input })
@@ -103,8 +107,20 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
   }
   if (task && logging) return <StudyLog key="log" task={task} onClose={onClose} />
 
+  const deleteNote = task && [
+    `${shortDate(task.date)} ${task.title} 일정을 삭제할까요?`,
+    (studied > 0 || timing) && `${studied >= 60 ? `공부한 ${duration(studied / 60)}과` : '공부한 시간과'} 타이머 기록은 리포트에 남아요.`,
+    task.done && linked && !linked.done && `이 일정으로 완료한 단원(${linked.title})은 미완료로 돌아가요.`,
+  ].filter(Boolean).join(' ')
+  const back = () => setStep(null)
+
   return (
-    <Sheet title={task ? '일정 수정' : '일정 추가'} onClose={onClose}>
+    <Sheet title={!step ? task ? '일정 수정' : '일정 추가' : step.kind === 'add' ? '반복 일정 추가' : step.kind === 'change' ? '반복 일정 수정' : '반복 일정 삭제'} onClose={onClose}>
+      {step?.kind === 'add' && <NewTasksReview input={step.input} dates={step.dates} onBack={back} onClose={onClose} />}
+      {task && step?.kind === 'change' && <TaskScope task={task} change={step.change} onBack={back} onClose={onClose} onOne={() => { update.mutate({ id: task.id, patch: step.patch }); onClose() }} />}
+      {task && step?.kind === 'delete' && <TaskScope task={task} change={null} oneNote={deleteNote} onBack={back} onClose={onClose} onOne={erase} />}
+      {/* 돌아왔을 때 적던 값이 남도록 지우지 않고 숨긴다. */}
+      <div hidden={step !== null}>
       {top}
       {task?.done && task.doneOn && (
         <div className="mb-6 flex items-center justify-between gap-3 border-y border-line py-3">
@@ -150,7 +166,7 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
         {import.meta.env.VITE_DATA_SOURCE === 'supabase' && <label className="flex items-center gap-2">
           <input type="checkbox" name="locked" defaultChecked={task?.locked} />자동 재조정에서 이 일정 잠그기
         </label>}
-        {!task && import.meta.env.VITE_DATA_SOURCE === 'supabase' && (
+        {!task && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="반복"><Select value={repeat} onChange={setRepeat} options={[
               { value: 'none', label: '반복 안 함' }, { value: 'day', label: '매일' }, { value: 'week', label: '매주' },
@@ -158,20 +174,16 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
             {repeat !== 'none' && <Field label="반복 종료일"><DatePicker period={project} value={repeatUntil} onChange={setRepeatUntil} required /></Field>}
           </div>
         )}
-        {recurring.isError && <p role="alert" className="text-danger">반복 일정을 추가하지 못했어요. 휴식일, 기존 일정과 공부 가능 시간을 확인해 주세요.</p>}
+        {task?.repeatId && <p className="text-caption text-muted">반복하는 일정이에요. 저장하거나 삭제할 때 어디까지 바꿀지 골라요.</p>}
         <div className="flex gap-2 pt-3">
-          <Button type="submit" size="lg" className="flex-1" disabled={recurring.isPending}>{task ? '저장하기' : '추가하기'}</Button>
+          <Button type="submit" size="lg" className="flex-1">{task ? '저장하기' : repeat === 'none' ? '추가하기' : '만들 일정 확인하기'}</Button>
           {task && <Button variant="outline" size="lg" onClick={() => toggleDone(task)}>{task.done ? '완료 취소' : '완료'}</Button>}
         </div>
-        {task && (
-          <DeleteButton label="일정 삭제" pending={remove.isPending} onDelete={erase}
-            warning={[
-              `${shortDate(task.date)} ${task.title} 일정을 삭제할까요?`,
-              (studied > 0 || timing) && `${studied >= 60 ? `공부한 ${duration(studied / 60)}과` : '공부한 시간과'} 타이머 기록은 리포트에 남아요.`,
-              task.done && linked && !linked.done && `이 일정으로 완료한 단원(${linked.title})은 미완료로 돌아가요.`,
-            ].filter(Boolean).join(' ')} />
-        )}
+        {task && (task.repeatId
+          ? <Button variant="quiet" className="-ml-3 !text-danger" onClick={() => setStep({ kind: 'delete' })}><Trash2 size={18} />일정 삭제</Button>
+          : <DeleteButton label="일정 삭제" pending={remove.isPending} onDelete={erase} warning={deleteNote ?? ''} />)}
       </form>
+      </div>
     </Sheet>
   )
 }

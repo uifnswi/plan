@@ -5,11 +5,14 @@ import { Link } from 'react-router'
 import { routes } from '@/app/routes'
 import { Button } from '@/components/Button'
 import { FilterTabs } from '@/components/FilterTabs'
+import { Sheet } from '@/components/Sheet'
 import { SubjectShape } from '@/components/SubjectShape'
 import { useActiveProject, useFixedEvents, useProjectTasks, useSettings, useSubjects, useToday, useUpdateFixedEvent, useUpdateTask } from '@/data/hooks'
-import type { TaskSlot } from '@/data/types'
+import { eventChangeOf, taskChangeOf, type EventChange, type TaskChange } from '@/data/repeats'
+import type { FixedEvent, NewFixedEvent, StudyTask, TaskSlot } from '@/data/types'
 import { FixedEventEditor } from '@/features/calendar/FixedEventEditor'
 import { PlanCalendar, type CalendarView } from '@/features/calendar/PlanCalendar'
+import { EventScope, TaskScope } from '@/features/calendar/RepeatReview'
 import { TaskEditor } from '@/features/calendar/TaskEditor'
 import { addDays, dateParts, dateRange, shortDate, weekStart, weekdayName, weekdayOf } from '@/lib/date'
 import { useIsMobile, useMediaQuery } from '@/lib/useMediaQuery'
@@ -57,6 +60,11 @@ export function CalendarPage() {
   }))
   const [hidden, setHidden] = useState<string[]>([])
   const [editor, setEditor] = useState<{ taskId?: string; fixedId?: string; slot?: TaskSlot } | null>(null)
+  /** 끌어 놓은 반복 일정. 어디까지 옮길지 고르기 전에는 바꾸지 않는다. */
+  const [moved, setMoved] = useState<
+    | { task: StudyTask; patch: Partial<TaskSlot>; change: TaskChange }
+    | { event: FixedEvent; patch: Partial<NewFixedEvent>; change: EventChange }
+    | null>(null)
   const [adding, setAdding] = useState<'task' | 'fixed'>('task')
   const add = (slot: TaskSlot) => { setAdding('task'); setEditor({ slot }) }
 
@@ -64,6 +72,7 @@ export function CalendarPage() {
   const shown = tasks.filter((t) => !hidden.includes(t.subjectId) && (showArchived || !archived.some((s) => s.id === t.subjectId)))
   const editing = tasks.find((t) => t.id === editor?.taskId)
   const editingFixed = fixedEvents.find((e) => e.id === editor?.fixedId)
+  const closeMoved = () => setMoved(null)
   const kindTabs = <div className="mb-5"><FilterTabs label="일정 종류" options={[{ value: 'task', label: '공부' }, { value: 'fixed', label: '고정 일정' }]} value={adding} onChange={setAdding} /></div>
   const newSlot: TaskSlot = {
     date: today >= range.start && today < range.end ? today : range.view === 'dayGridMonth' ? `${addDays(range.start, 10).slice(0, 8)}01` : range.start,
@@ -123,15 +132,40 @@ export function CalendarPage() {
             if (compact && allDay) { controller.gotoDate(slot.date); controller.changeView('timeGridDay') }
             else if (canAdd) add(slot)
           }}
-          onMove={(id, patch) => update.mutate({ id, patch })}
+          onMove={(taskId, patch) => {
+            const task = tasks.find((t) => t.id === taskId)
+            if (task?.repeatId) {
+              const change = taskChangeOf(task, patch)
+              if (change) setMoved({ task, patch, change })
+              return false
+            }
+            update.mutate({ id: taskId, patch })
+            return true
+          }}
           onOpenFixed={(fixedId) => setEditor({ fixedId })}
-          onMoveFixed={(id, patch) => updateFixed.mutate({ id, patch })}
+          onMoveFixed={(fixedId, patch) => {
+            const event = fixedEvents.find((e) => e.id === fixedId)
+            if (event?.repeatId) {
+              const change = eventChangeOf(event, patch)
+              if (change) setMoved({ event, patch, change })
+              return false
+            }
+            updateFixed.mutate({ id: fixedId, patch })
+            return true
+          }}
         />
       </div>
-      <p className="mt-4 text-caption text-muted">일정을 끌면 날짜와 시간이 바뀌어요. {compact && '휴대전화에서는 길게 누른 뒤 끌어 주세요. '}빗금은 쉬는 날이고, <Link to={routes.settings.path} className="font-medium text-ink underline underline-offset-4">설정</Link>에서 고를 수 있어요.</p>
+      <p className="mt-4 text-caption text-muted">일정을 끌면 날짜와 시간이 바뀌어요. 반복 일정은 어디까지 옮길지 골라요. {compact && '휴대전화에서는 길게 누른 뒤 끌어 주세요. '}빗금은 쉬는 날이고, <Link to={routes.settings.path} className="font-medium text-ink underline underline-offset-4">설정</Link>에서 고를 수 있어요.</p>
 
       {editing && <TaskEditor task={editing} onClose={() => setEditor(null)} />}
       {editingFixed && <FixedEventEditor event={editingFixed} onClose={() => setEditor(null)} />}
+      {moved && (
+        <Sheet title="반복 일정 수정" onClose={closeMoved}>
+          {'task' in moved
+            ? <TaskScope task={moved.task} change={moved.change} onClose={closeMoved} onOne={() => { update.mutate({ id: moved.task.id, patch: moved.patch }); closeMoved() }} />
+            : <EventScope event={moved.event} change={moved.change} onClose={closeMoved} onOne={() => { updateFixed.mutate({ id: moved.event.id, patch: moved.patch }); closeMoved() }} />}
+        </Sheet>
+      )}
       {editor?.slot && (adding === 'task'
         ? <TaskEditor slot={editor.slot} top={kindTabs} onClose={() => setEditor(null)} />
         : <FixedEventEditor slot={editor.slot} top={kindTabs} onClose={() => setEditor(null)} />)}

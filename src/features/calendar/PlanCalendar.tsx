@@ -27,9 +27,10 @@ interface Props {
   onRange: (view: CalendarView, start: string, endExclusive: string) => void
   onOpenTask: (id: string) => void
   onPickSlot: (slot: TaskSlot, allDay: boolean) => void
-  onMove: (id: string, patch: Partial<TaskSlot>) => void
+  /** false를 돌려주면 끌기 전 자리로 되돌린다. 반복 일정은 범위를 고른 다음에 옮긴다. */
+  onMove: (id: string, patch: Partial<TaskSlot>) => boolean
   onOpenFixed: (id: string) => void
-  onMoveFixed: (id: string, patch: Partial<NewFixedEvent>) => void
+  onMoveFixed: (id: string, patch: Partial<NewFixedEvent>) => boolean
 }
 
 const plugins = [dayGridPlugin, timeGridPlugin, interactionPlugin]
@@ -118,18 +119,22 @@ export function PlanCalendar(p: Props) {
         else p.onOpenFixed(event.id)
       }}
       dateClick={({ date, allDay }) => p.onPickSlot({ date: dateOf(date), startTime: allDay ? '09:00' : timeOf(date), plannedMinutes: 60 }, allDay)}
-      eventDrop={({ event, view }) => {
+      eventDrop={({ event, view, revert }) => {
         if (!event.start) return
         // 월간 보기에서는 날짜만 바뀐다.
-        if (!event.extendedProps.task) {
-          const date = dateOf(event.start)
-          p.onMoveFixed(event.id, view.type === 'dayGridMonth' || !event.end ? { date } : { date, startTime: timeOf(event.start), endTime: endOf(event.start, event.end) })
-        } else p.onMove(event.id, view.type === 'dayGridMonth' ? { date: dateOf(event.start) } : { date: dateOf(event.start), startTime: timeOf(event.start) })
+        const date = dateOf(event.start)
+        const dayOnly = view.type === 'dayGridMonth'
+        const moved = event.extendedProps.task
+          ? p.onMove(event.id, dayOnly ? { date } : { date, startTime: timeOf(event.start) })
+          : p.onMoveFixed(event.id, dayOnly || !event.end ? { date } : { date, startTime: timeOf(event.start), endTime: endOf(event.start, event.end) })
+        if (!moved) revert()
       }}
-      eventResize={({ event }) => {
+      eventResize={({ event, revert }) => {
         if (!event.start || !event.end) return
-        if (!event.extendedProps.task) p.onMoveFixed(event.id, { endTime: endOf(event.start, event.end) })
-        else p.onMove(event.id, { plannedMinutes: Math.round((+event.end - +event.start) / 60000) })
+        const resized = event.extendedProps.task
+          ? p.onMove(event.id, { plannedMinutes: Math.round((+event.end - +event.start) / 60000) })
+          : p.onMoveFixed(event.id, { endTime: endOf(event.start, event.end) })
+        if (!resized) revert()
       }}
       eventContent={content}
       eventClass="cursor-pointer text-ink focus-visible:outline-2"
