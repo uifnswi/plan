@@ -105,7 +105,7 @@ export function koreanTitle(item: Record<string, unknown>, judge?: string) {
   return typeof title === 'string' ? title.trim().slice(0, 300) : null
 }
 
-export type Drop = 'judge' | 'title' | 'standard' | 'solved' | 'level' | 'tag'
+export type Drop = 'judge' | 'title' | 'solved' | 'level' | 'tag'
 /** 모르는 검색 조건은 오류 없이 무시되므로, 받은 문제가 조건에 맞는지 다시 본다. 한국어 제목이 있고 아직 풀지 않은 문제만 남긴다. */
 export function readProblems(payload: unknown, query: Pick<ProblemQuery, 'low' | 'high'> & { tag?: string }, book: TagBook = tagBook(null), dropped: Partial<Record<Drop, number>> = {}): FoundProblem[] {
   const drop = (why: Drop) => { dropped[why] = (dropped[why] ?? 0) + 1; return [] }
@@ -118,7 +118,6 @@ export function readProblems(payload: unknown, query: Pick<ProblemQuery, 'low' |
     if (query.tag && query.tag !== ANY && !tags.includes(query.tag)) return drop('tag')
     if (!id) return drop('judge')
     if (!title) return drop('title')
-    if (item.isStandard === false) return drop('standard')
     return [{ number: id.number, solvedId: id.solvedId, label: id.label, link: null, title, level: item.level, tags }]
   })
 }

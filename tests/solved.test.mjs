@@ -35,7 +35,7 @@ test('only small, well-formed searches are accepted', () => {
 })
 
 test('problems outside the request, without a Korean title or already solved are dropped', () => {
-  const list = [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(7, { subId: 'a' }), item(8, { judgeIds: [] }), item(4, { titles: [{ ojId: 'boj', language: 'en', title: 'x' }] }), item(5, { tags: [{ key: 'bfs' }] }), item(6, { isStandard: false }), null]
+  const list = [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(7, { subId: 'a' }), item(8, { judgeIds: [] }), item(4, { titles: [{ ojId: 'boj', language: 'en', title: 'x' }] }), item(5, { tags: [{ key: 'bfs' }] }), null]
   assert.deepEqual(readProblems({ problems: list }, query), [found(1)])
   // 백준에 없는 문제는 번호가 겹치지 않고, 원본 주소는 공식 상세 조회에서만 읽는다.
   const other = item(3, { judgeIds: [{ ojId: 'jungol', problemId: '1234', subId: '' }] })
@@ -120,8 +120,12 @@ test('the type list is cached with the signed-in user, because the service role 
   assert.doesNotMatch(code, /(admin\s*\.from|mine)\('catalog_cache'/)
 })
 
+test('a problem is not left out for isStandard, which real pages set to false on most problems', () => {
+  assert.equal(readProblems({ problems: [item(1, { isStandard: false })] }, { tag: 'dp', low: 6, high: 8 }).length, 1)
+})
+
 test('a page says how many problems were left out and why', () => {
   const dropped = {}
-  const left = readProblems({ problems: [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(4, { tags: [{ key: 'bfs' }] }), item(5, { titles: [] }), item(6, { isStandard: false }), item(7, { judgeIds: [] })] }, { tag: 'dp', low: 6, high: 8 }, undefined, dropped)
-  assert.deepEqual([left.length, dropped], [1, { level: 1, solved: 1, tag: 1, title: 1, standard: 1, judge: 1 }])
+  const left = readProblems({ problems: [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(4, { tags: [{ key: 'bfs' }] }), item(5, { titles: [] }), item(7, { judgeIds: [] })] }, { tag: 'dp', low: 6, high: 8 }, undefined, dropped)
+  assert.deepEqual([left.length, dropped], [1, { level: 1, solved: 1, tag: 1, title: 1, judge: 1 }])
 })
