@@ -12,6 +12,8 @@ interface Props {
   file: Blob
   title: string
   startPage: number
+  /** 쪽을 넘길 때마다 알린다. 진도와는 별개다. */
+  onPage: (page: number) => void
   /** 보고 있는 쪽을 진도로 저장한다. 쪽으로 세는 자료가 아니면 없다. */
   onSavePage?: (page: number) => void
   /** 파일을 열어 알게 된 실제 쪽수 */
@@ -20,7 +22,7 @@ interface Props {
   savedPage: number
 }
 
-export function PdfView({ file, title, startPage, onSavePage, onPages, savedPage }: Props) {
+export function PdfView({ file, title, startPage, onPage, onSavePage, onPages, savedPage }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(startPage)
@@ -87,7 +89,9 @@ export function PdfView({ file, title, startPage, onSavePage, onPages, savedPage
   const go = (to: number) => {
     if (!count) return
     setError(null)
-    setPage(Math.min(Math.max(to, 1), count))
+    const next = Math.min(Math.max(to, 1), count)
+    setPage(next)
+    if (next !== page) onPage(next)
     if (frame.current) frame.current.scrollLeft = 0
     window.scrollTo(0, 0)
   }

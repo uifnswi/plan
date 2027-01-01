@@ -1,5 +1,6 @@
 import type { ExportSource } from './exportData'
 import type { StorageUsage } from './fileRules'
+import type { SendPlace, ViewingPlace } from './places'
 import type {
   Account, AiConnection, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
   PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
@@ -61,6 +62,10 @@ export interface PlannerRepository {
   getMaterialFile(material: Pick<Material, 'id' | 'content'>, options?: DownloadOptions): Promise<Blob>
   /** PDF에서 읽은 쪽수를 파일 정보에 적는다. 그사이 파일이 바뀌었으면 적지 않는다. */
   recordPdfPages(material: Pick<Material, 'id' | 'content'>, pages: number): Promise<void>
+  /** 이 자료에서 마지막으로 보던 곳. 진도와는 별개다. */
+  listPlaces(materialId: string): Promise<ViewingPlace[]>
+  /** 저장된 것보다 먼저 본 기록이면 무시한다. */
+  savePlace: SendPlace
   /** 서버 전체의 파일 용량. 알 수 없으면 null */
   getStorageUsage(): Promise<StorageUsage | null>
 

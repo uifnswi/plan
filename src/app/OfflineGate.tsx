@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { readCompletions, readOfflineQueries, removeCompletion, writeOfflineQueries } from '@/data/offline'
 import { clearOtherCaches } from '@/data/localFiles'
-import { syncTaskCompletion } from '@/data/supabaseRepository'
+import { syncPlaces } from '@/data/places'
+import { supabaseRepository, syncTaskCompletion } from '@/data/supabaseRepository'
 import { notify } from '@/lib/notify'
 
 export function OfflineGate({ id, children }: { id: string; children: ReactNode }) {
@@ -21,6 +22,8 @@ export function OfflineGate({ id, children }: { id: string; children: ReactNode 
     const sync = async () => {
       if (running || !navigator.onLine) return
       running = true
+      // 이어보기 위치는 실패해도 이 기기에 남아 다음에 다시 보낸다.
+      void syncPlaces({ store: localStorage, account: id }, supabaseRepository.savePlace).catch(() => {})
       let changed = false
       try {
         for (const entry of readCompletions(id)) {

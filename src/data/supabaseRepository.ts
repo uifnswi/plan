@@ -4,6 +4,7 @@ import { buildReport } from './report'
 import { clearCachedFiles } from './localFiles'
 import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
 import { clearOffline, offlineEnabled } from './offline'
+import { clearPlaces, syncPlaces, type ViewingPlace } from './places'
 import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
@@ -178,6 +179,11 @@ export const supabaseRepository: PlannerRepository = {
     if (now?.type !== 'file' || content?.type !== 'file' || fileVersion(now) !== fileVersion(content)) return
     result(await db().from('materials').update({ content: { ...now, pages } }).eq('id', id).select('id').single())
   },
+  listPlaces: (materialId) => page<ViewingPlace>((from, to) => db().from('viewing_places').select('item,place,seenAt')
+    .eq('materialId', materialId).order('item').range(from, to)),
+  async savePlace(materialId, item, place, ageMs) {
+    result(await db().rpc('save_viewing_place', { material_id: materialId, viewed_item: item, viewed_place: place, age_ms: Math.round(ageMs) }))
+  },
   getStorageUsage,
   async getReport(projectId, range) {
     const [tasks, subjects, settings, sessions, kept] = await Promise.all([
@@ -262,6 +268,9 @@ export const supabaseAuthRepository: AuthRepository = {
     if (data.session) {
       await clearCachedFiles(data.session.user.id).catch(() => {})
       clearPendingUploads(data.session.user.id)
+      const local = { store: localStorage, account: data.session.user.id }
+      await syncPlaces(local, supabaseRepository.savePlace).catch(() => {})
+      clearPlaces(local)
     }
     const { error } = await db().auth.signOut()
     if (error) throw error

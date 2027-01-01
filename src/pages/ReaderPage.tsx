@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { readerPath, routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
-import { useMaterials, useSubjects, useTodayTasks, useUpdateMaterial } from '@/data/hooks'
-import { countsLessons } from '@/data/progress'
+import { useMaterials, usePlaces, useSubjects, useTodayTasks, useUpdateMaterial } from '@/data/hooks'
+import type { Places } from '@/data/places'
+import { countsLessons, youtubeVideoId } from '@/data/progress'
 import type { Material, StudyTask } from '@/data/types'
 import { applyPlaylist } from '@/features/library/applyCatalog'
 import { viewableOf } from '@/features/library/content'
@@ -14,6 +15,7 @@ import { Contents, ProgressForm } from '@/features/library/MaterialProgress'
 import { OldProgress } from '@/features/library/OldProgress'
 import { PageFix } from '@/features/library/PageFix'
 import { PlaylistLookup } from '@/features/library/PlaylistLookup'
+import { VideoFrame } from '@/features/library/VideoFrame'
 import { useLessons } from '@/features/library/useLessons'
 import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
@@ -36,7 +38,14 @@ export function ReaderPage() {
   )
 }
 
+/** 어디부터 열지 정해야 하므로 보던 곳을 먼저 읽는다. */
 function Reader({ material }: { material: Material }) {
+  const kind = viewableOf(material.content)?.kind
+  const places = usePlaces(material.id, kind === 'pdf' || kind === 'youtube')
+  return places ? <ReaderBody material={material} places={places} /> : <p className="p-10 text-muted">불러오는 중이에요</p>
+}
+
+function ReaderBody({ material, places }: { material: Material; places: Places }) {
   const subject = useSubjects().byId(material.subjectId)
   const tasks = useTodayTasks().filter((t) => t.materialId === material.id && !t.done)
   const { task: active, hasRunningSession } = useTimer()
@@ -44,8 +53,8 @@ function Reader({ material }: { material: Material }) {
   const { pages } = usePdfPages(material, false)
   const navigate = useNavigate()
   const chosen = (useLocation().state as { sectionId?: string } | null)?.sectionId
-  const lessons = useLessons(material, chosen)
-  // 고른 강의는 한 번만 쓴다. 새로고침하면 첫 미완료 강의부터 이어진다.
+  const lessons = useLessons(material, places, chosen)
+  // 고른 강의는 한 번만 쓴다. 새로고침하면 보다 만 강의나 첫 미완료 강의부터 이어진다.
   useEffect(() => { if (chosen) void navigate(readerPath(material.id), { replace: true, state: null }) }, [chosen, material.id, navigate])
   const running = hasRunningSession ? tasks.find((t) => t.id === active?.id) : undefined
   const task = running ?? tasks.find((t) => t.sectionId && t.sectionId === lessons?.current.id) ?? tasks.find((t) => t.id === active?.id) ?? tasks[0]
@@ -61,7 +70,7 @@ function Reader({ material }: { material: Material }) {
       <main className={`grid gap-12 ${lessons ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
         <div className="min-w-0">
           <PageFix material={material} pages={pages} />
-          {lessons ? <LessonView material={material} subject={subject} lessons={lessons} /> : <Viewer material={material} />}
+          {lessons ? <LessonView material={material} subject={subject} lessons={lessons} places={places} /> : <Viewer material={material} places={places} />}
         </div>
         <aside aria-label="진도와 목차" className="space-y-10 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto lg:px-1">
           {countsLessons(material) ? <OldProgress material={material} /> : <ProgressForm material={material} pages={pages} />}
@@ -99,13 +108,15 @@ function ConnectLessons({ material: m, url }: { material: Material; url: string 
   )
 }
 
-function Viewer({ material: m }: { material: Material }) {
+function Viewer({ material: m, places }: { material: Material; places: Places }) {
   const view = viewableOf(m.content)
-  if (view?.kind === 'pdf' || view?.kind === 'image') return <FileViewer material={m} pdf={view.kind === 'pdf'} />
+  if (view?.kind === 'pdf' || view?.kind === 'image') return <FileViewer material={m} pdf={view.kind === 'pdf'} places={places} />
   if (view?.kind === 'youtube') {
+    // 재생목록 플레이어는 어느 영상을 보는지 강의와 이을 수 없어 영상 하나짜리 자료만 이어 본다.
+    const single = new URL(view.url).searchParams.has('list') ? undefined : youtubeVideoId(view.url)
     return (
       <>
-        <iframe src={view.embedUrl} title={m.title} allow="picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="aspect-video w-full bg-ink" />
+        {single ? <VideoFrame key={single} videoId={single} title={m.title} places={places} /> : <iframe src={view.embedUrl} title={m.title} allow="picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="aspect-video w-full bg-ink" />}
         <p className="mt-4 text-muted">영상이 나오지 않으면 올린 사람이 다른 곳에서의 재생을 막은 영상이에요. <a href={view.url} target="_blank" rel="noreferrer" className="font-medium whitespace-nowrap text-ink underline underline-offset-4">유튜브에서 보기</a></p>
         {isReal && new URL(view.url).searchParams.has('list') && <ConnectLessons material={m} url={view.url} />}
       </>
