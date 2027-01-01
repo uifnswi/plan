@@ -38,6 +38,27 @@ export const sample = () => structuredClone({
   coding: { subjectId: ids.coding, minutes: 40 },
 })
 
+/** 2027-01-01에 Gemma 4가 이 예시 데이터로 실제로 답한 시간 나누기. 구간:대상:종류:분:날 수 */
+export const gemmaAnswer = {
+  summary: '', reasons: [], pace: [["M1", 10], ["M2", 50], ["M3", 4], ["M4", 30], ["M5", 45], ["M6", 5]].map(([r, minutes]) => ({ r, minutes })),
+  items: '1:M1:learn:230:2 1:M2:learn:230:2 2:M1:learn:400:5 2:M2:learn:360:5 2:M3:learn:300:7 2:M4:learn:300:7 2:M5:learn:350:4 3:S1:review:400:5 3:S1:practice:400:5 3:M3:learn:300:7 3:M4:learn:300:7 3:M5:learn:400:4 4:S2:review:400:7 4:M3:learn:400:7 4:M4:learn:400:7 4:M5:learn:400:4 4:M6:learn:200:3 5:S2:review:300:7 5:M3:learn:300:7 5:M4:learn:300:7 5:M5:learn:300:4 5:M6:learn:400:3 6:S2:review:300:7 6:M3:learn:300:7 6:M4:learn:300:7 6:M5:learn:300:4 6:M6:learn:400:3 6:S3:practice:200:4 7:S2:practice:400:7 7:M3:learn:400:7 7:M4:learn:400:7 7:M6:learn:400:3 7:S4:practice:200:3 8:S2:practice:400:7 8:M3:learn:400:7 8:M4:learn:400:7 8:M6:learn:400:3 8:S3:practice:200:4 9:S2:practice:400:7 9:M3:learn:400:7 9:M4:learn:400:7 9:M6:learn:80:4'.split(' ').map((line) => { const [p, r, k, m, d] = line.split(':'); return { p: Number(p), r, k, m: Number(m), d: Number(d) } }),
+}
+
+/** 서버가 고치기 전에 모델이 시간을 얼마나 제대로 나눴는지 본다. */
+export function judgement(data, brief, answer) {
+  const free = JSON.parse(brief.text).periods
+  const subjectOf = (ref) => brief.subjects.get(ref)?.id ?? brief.materials.get(ref).subjectId
+  const asked = (period) => answer.items.filter((i) => i.period === period).reduce((sum, i) => sum + i.minutes, 0)
+  const exams = [...brief.subjects.values()].filter((s) => s.examDate)
+  return {
+    /** 구간마다 나눠 준 시간 / 빈 시간(%). 100에 가까우면 시간을 제대로 읽은 것이다. */
+    askedPercent: free.map((p) => Math.round((asked(p.p) / Math.max(1, p.freeMinutes)) * 100)).join(','),
+    /** 시험 전인데 그 과목에 시간을 주지 않은 구간 */
+    emptyBeforeExam: exams.flatMap((s) => brief.periods.filter((p) => p.from < s.examDate && !answer.items.some((i) => i.period === p.index && subjectOf(i.ref) === s.id)).map((p) => `${s.name} ${p.index}구간`)),
+    pace: [...answer.pace].map(([ref, minutes]) => `${brief.materials.get(ref).title} ${minutes}분`).join(', '),
+  }
+}
+
 /** 여러 모델을 같은 기준으로 견준다. */
 export function quality(data, plan) {
   const weeks = (subjectId) => {
@@ -53,6 +74,7 @@ export function quality(data, plan) {
     hours: Math.round(plan.entries.reduce((sum, e) => sum + e.plannedMinutes, 0) / 60),
     leftovers: plan.leftovers.map((l) => `${data.materials.find((m) => m.id === l.materialId).title} ${l.amount}`),
     lowFrequencyWeeks: plan.lowFrequency.reduce((sum, l) => sum + l.weeks, 0),
+    hoursBySubject: Object.fromEntries(data.subjects.map((s) => [s.name, Math.round(plan.entries.filter((e) => e.subjectId === s.id).reduce((sum, e) => sum + e.plannedMinutes, 0) / 60)])),
     studyDaysByWeek: Object.fromEntries(data.subjects.map((s) => [s.name, weeks(s.id)])),
     droppedLines: plan.dropped,
   }

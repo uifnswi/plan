@@ -117,6 +117,8 @@ API 명세는 [solved.ac 개발자 문서](https://backstage.solved.ac/developer
    ```sh
    CLOUDFLARE_ACCOUNT_ID=계정ID CLOUDFLARE_AI_TOKEN=토큰 node --experimental-strip-types tests/ai/compare-models.mjs
    ```
+
+   뒤에 `gemma,glm 3`을 붙이면 두 모델만 세 번씩 부릅니다(많아도 약 1,720 Neurons). `--replay 폴더`는 저장한 답을 모델 호출 없이 다시 배치합니다.
 4. Supabase Secrets에 등록하고 함수를 배포합니다. `VITE_` 환경변수나 저장소에는 넣지 않습니다. 모델을 바꿀 때만 `WORKERS_AI_MODEL`을 등록합니다.
 
    ```sh

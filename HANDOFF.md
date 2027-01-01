@@ -19,7 +19,8 @@
 브랜치 `feat/44-workers-ai-plan`에 구현했다. **운영에는 아무것도 적용하지 않았다.** 마이그레이션 021, 시크릿 2개, 함수 배포가 필요하며 순서는 [DEPLOYMENT.md](DEPLOYMENT.md)의 "Workers AI 학습 계획", 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "AI 학습 계획"에 있다.
 
 - **확인한 것**: 배치 규칙(무작위 60번), 저장 전 검사, 사용량 장부, 권한은 단위 테스트와 내장 DB로, 화면은 대체 응답으로 확인했다. 함수 본체는 Deno에서 Supabase와 Workers AI를 대체해 실행했다.
-- **확인하지 못한 것**: 실제 모델 호출. 한국어 품질, JSON을 지키는 비율, 실제 사용량과 걸리는 시간을 모른다. 생각을 줄이는 옵션(`enable_thinking`, `reasoning_effort`)이 먹히는지도 이때 본다. Cloudflare 계정이 Workers Free인지도 확인이 필요하다.
+- **실제 모델**: 네 모델을 한 번씩 불렀다. 결과와 원인은 ARCHITECTURE.md의 "모델 비교"에 있다. GPT-OSS 두 모델은 후보에서 뺐다.
+- **남은 것**: Gemma와 GLM을 세 번씩 더 불러 기본 모델을 확정한다(`compare-models.mjs gemma,glm 3`). Cloudflare 계정이 Workers Free인지도 확인이 필요하다.
 - **한계**: 기존 일정을 교체하지 않고 더하기만 한다. 말로 일부만 고치는 요청은 아직 없다.
 
 ## PDF 본문 검색과 텍스트 레이어 (#35)

@@ -379,7 +379,10 @@ export function readAnswer(content: unknown, brief: Brief): Answer | null {
   const rows = (name: string) => (Array.isArray(raw[name]) ? raw[name] as unknown[] : []).slice(0, 1000).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
   const sentence = (x: unknown, length: number) => (typeof x === 'string' ? clip(x.replace(/\s+/g, ' ').trim(), length) : '')
   const listed = Array.isArray(raw.items) ? raw.items.length : 0
-  const items = rows('items').flatMap(({ p, r, k, m, d }): Answer['items'] => {
+  const items = rows('items').flatMap(({ p, r: ref, k, m, d }): Answer['items'] => {
+    // 복습과 실전 연습에 자료를 적었으면 그 자료의 과목으로 읽는다. 등록된 자료일 때만 바꾼다.
+    const owner = k === 'review' || k === 'practice' ? brief.materials.get(String(ref))?.subjectId : undefined
+    const r = owner ? [...brief.subjects].find(([, s]) => s.id === owner)?.[0] : ref
     if (!Number.isInteger(p) || !brief.periods[Number(p) - 1] || typeof r !== 'string' || typeof m !== 'number' || !(m > 0) || m > 100_000) return []
     if (k === 'learn' ? !brief.materials.has(r) : !((k === 'review' || k === 'practice') && brief.subjects.has(r))) return []
     return [{ period: Number(p), ref: r, kind: k as 'learn', minutes: m, days: typeof d === 'number' ? Math.min(7, Math.max(1, Math.round(d))) : 1 }]
@@ -412,7 +415,34 @@ export interface PlanPreview {
 /** AI도 기록도 알려 주지 않았을 때 한 단위의 시간(분) */
 const fallbackPace = (m: PlanMaterial) => (byItem(m) || m.unit === '강' ? 40 : m.unit === '쪽' ? 3 : m.unit === '일차' ? 40 : 5)
 
+/** 날짜마다 최소 학습 빈도를 위해 먼저 자리를 잡아 둘 과목 */
+type Reserved = Map<string, Set<string>>
+interface Arranged { plan: PlanPreview; missing: { subjectId: string; days: string[]; count: number }[]; remaining: number }
+
+/**
+ * 학습 분량으로 하루가 차면 최소 학습 빈도를 채울 자리가 없다. 모자란 주에는 그 과목의 자리를 먼저 잡고 다시 배치한다.
+ * 남는 분량이 늘어나는 배치는 쓰지 않는다.
+ */
 export function schedule(data: PlanData, options: PlanOptions, brief: Brief, answer: Answer): PlanPreview {
+  const reserved: Reserved = new Map()
+  let now = arrange(data, options, brief, answer, reserved)
+  let best = now
+  const short = (a: Arranged) => a.missing.reduce((sum, m) => sum + m.count, 0)
+  for (let round = 0; round < 8 && now.missing.length; round++) {
+    let added = false
+    for (const { subjectId, days, count } of now.missing) {
+      const free = days.filter((d) => !reserved.get(d)?.has(subjectId))
+        .sort((a, b) => (reserved.get(a)?.size ?? 0) - (reserved.get(b)?.size ?? 0) || a.localeCompare(b))
+      for (const day of free.slice(0, count)) { reserved.set(day, (reserved.get(day) ?? new Set()).add(subjectId)); added = true }
+    }
+    if (!added) break
+    now = arrange(data, options, brief, answer, reserved)
+    if (now.remaining <= best.remaining && short(now) < short(best)) best = now
+  }
+  return best.plan
+}
+
+function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Answer, reserved: Reserved): Arranged {
   const days = buildDays(data, options)
   const problems = placeProblems(data, options, days)
   const entries = problems.entries
@@ -440,6 +470,7 @@ export function schedule(data: PlanData, options: PlanOptions, brief: Brief, ans
     return true
   }
   const low = new Map<string, number>()
+  const missed: Arranged['missing'] = []
 
   for (const week of weeks) {
     const inWeek = days.filter((d) => weekOf(d.date) === week)
@@ -488,6 +519,14 @@ export function schedule(data: PlanData, options: PlanOptions, brief: Brief, ans
     // 날짜 순서로 채워야 목차 순서가 지켜진다.
     const debt = new Map<string, number>()
     for (const day of inWeek) {
+      for (const subjectId of reserved.get(day.date) ?? []) {
+        const s = [...brief.subjects.values()].find((x) => x.id === subjectId)!
+        // 남은 자료를 이어서 공부하고, 들어갈 조각이 없으면 짧게 복습한다.
+        const ref = [...stocks].find(([r, stock]) => subjectOf(r) === s && stock.need(0) !== null && !stock.empty() && answer.items.some((i) => i.kind === 'learn' && i.ref === r))?.[0]
+        const piece = ref ? stocks.get(ref)!.next(SHORTEST, day.room, perUnit(ref)) : null
+        if (ref && piece) { if (add(day, s, brief.materials.get(ref)!.title, piece, brief.materials.get(ref)!.id, true)) piece.take() }
+        else if (day.room >= SHORTEST) add(day, s, `${s.name} 복습`, { minutes: SHORTEST, scope: '앞에서 공부한 범위' }, undefined, true)
+      }
       for (const { item, target } of blocks.filter((b) => b.day === day)) {
         if (item.kind !== 'learn') {
           const minutes = Math.floor(Math.min(Math.max(target, SHORTEST), LONGEST, day.room) / 5) * 5
@@ -545,17 +584,21 @@ export function schedule(data: PlanData, options: PlanOptions, brief: Brief, ans
         if (missing <= 0) break
         if (day.room >= SHORTEST && add(day, s, `${s.name} 복습`, { minutes: Math.min(30, Math.floor(day.room / 5) * 5), scope: '앞에서 공부한 범위' }, undefined, true)) missing--
       }
-      if (missing > 0) low.set(s.id, (low.get(s.id) ?? 0) + 1)
+      if (missing > 0) {
+        low.set(s.id, (low.get(s.id) ?? 0) + 1)
+        missed.push({ subjectId: s.id, count: missing, days: possible.filter((d) => !d.used.has(s.id)).map((d) => d.date) })
+      }
     }
   }
 
-  return {
+  const plan: PlanPreview = {
     entries: entries.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
     summary: answer.summary, reasons: answer.reasons, dropped: answer.dropped,
     leftovers: [...stocks].flatMap(([ref, stock]) => { const amount = stock.left(); return amount ? [{ materialId: brief.materials.get(ref)!.id, amount }] : [] }),
     lowFrequency: [...low].map(([subjectId, count]) => ({ subjectId, weeks: count })),
     shortProblemDays: problems.short, noCodingSubject: problems.missing,
   }
+  return { plan, missing: missed, remaining: [...stocks].reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0) }
 }
 
 // ───────── 저장하기 전의 검사 ─────────

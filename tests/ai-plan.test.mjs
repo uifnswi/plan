@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { buildBrief, checkPlan, INSTRUCTIONS, readAnswer, schedule } from '../supabase/functions/study-plan/plan.ts'
 import { AiError, askWorkersAi, DAILY_NEURONS, DEFAULT_MODEL, errorOf, MODELS, mostNeurons, neurons } from '../supabase/functions/study-plan/workersAi.ts'
-import { ids, options, sample } from './ai/sample.mjs'
+import { gemmaAnswer, ids, options, sample } from './ai/sample.mjs'
 
 const addDays = (day, n) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10)
 const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
@@ -80,6 +80,22 @@ test('work that does not fit is reported instead of hidden', () => {
   const data = sample()
   data.coding = null
   assert.equal(make(data).plan.noCodingSubject, true)
+})
+
+test('the minimum frequency gets its place before the days fill up', () => {
+  const data = sample()
+  const brief = buildBrief(data, options)
+  // 고치기 전에는 이 답에서 다섯 주가 최소 빈도보다 모자랐다.
+  const plan = schedule(data, options, brief, readAnswer(gemmaAnswer, brief))
+  assert.deepEqual([plan.lowFrequency, plan.leftovers, checkPlan(data, options, plan.entries)], [[], [], null])
+  assert.deepEqual(pages(of(plan, ids.book)), Array.from({ length: 420 - 206 }, (_, i) => 207 + i))
+  assert.deepEqual(of(plan, ids.lecture).map((e) => e.sectionId), Array.from({ length: 15 }, (_, i) => `v${i + 10}`))
+})
+
+test('review or practice written with a material is read as its subject', () => {
+  const brief = buildBrief(sample(), options)
+  const read = answer(brief, { items: [{ p: 1, r: 'M3', k: 'practice', m: 60, d: 2 }, { p: 1, r: 'M99', k: 'practice', m: 60, d: 2 }] })
+  assert.deepEqual([read.items.map((i) => i.ref), read.dropped], [['S2'], 1])
 })
 
 test('archived subjects, passed exams and finished materials are left out', () => {
