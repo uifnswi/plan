@@ -72,13 +72,15 @@ Deno.serve(async (request) => {
   }
   const revoke = async (value: string) => (await send('/api/v4/oauth/revoke', { method: 'POST', body: new URLSearchParams({ token: value }) })).status === 200
   const forget = async () => { ok(await admin.rpc('forget_solved_account', { account: user.id })) }
+  // catalog_cache는 서비스 역할에 권한이 없다. 로그인한 사용자의 권한으로 읽고 쓴다.
   const book = async () => {
-    const saved = ok(await mine('catalog_cache', 'value,refreshed_at').eq('key', TAGS).maybeSingle()) as { value: { tags: Tag[] }; refreshed_at: string } | null
+    const saved = ok(await supabase.from('catalog_cache').select('value,refreshed_at').eq('owner', user.id).eq('key', TAGS).maybeSingle()) as { value: { tags: Tag[] }; refreshed_at: string } | null
     if (saved && Date.now() - Date.parse(saved.refreshed_at) < 86_400_000) return tagBook(saved.value.tags)
     const answer = configured ? await send('/api/v4/tags').catch(() => null) : null
     const tags = answer?.status === 200 ? readTags(answer.body) : []
     if (!tags.length) return tagBook(saved?.value.tags ?? null)
-    await admin.from('catalog_cache').upsert({ owner: user.id, key: TAGS, value: { tags }, refreshed_at: new Date().toISOString() })
+    const { error } = await supabase.from('catalog_cache').upsert({ owner: user.id, key: TAGS, value: { tags }, refreshed_at: new Date().toISOString() })
+    if (error) console.error('catalog_cache', error.code)
     return tagBook(tags)
   }
   const account = async () => ok(await mine('solved_accounts', 'solvedId,syncedAt,cursor,tier,tierAt').maybeSingle()) as Account | null

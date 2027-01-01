@@ -105,14 +105,20 @@ export function koreanTitle(item: Record<string, unknown>, judge?: string) {
   return typeof title === 'string' ? title.trim().slice(0, 300) : null
 }
 
+export type Drop = 'judge' | 'title' | 'standard' | 'solved' | 'level' | 'tag'
 /** 모르는 검색 조건은 오류 없이 무시되므로, 받은 문제가 조건에 맞는지 다시 본다. 한국어 제목이 있고 아직 풀지 않은 문제만 남긴다. */
-export function readProblems(payload: unknown, query: Pick<ProblemQuery, 'low' | 'high'> & { tag?: string }, book: TagBook = tagBook(null)): FoundProblem[] {
+export function readProblems(payload: unknown, query: Pick<ProblemQuery, 'low' | 'high'> & { tag?: string }, book: TagBook = tagBook(null), dropped: Partial<Record<Drop, number>> = {}): FoundProblem[] {
+  const drop = (why: Drop) => { dropped[why] = (dropped[why] ?? 0) + 1; return [] }
   return objects(object(payload).problems).flatMap((item) => {
     const id = identify(item)
     const title = koreanTitle(item, id?.judge)
     const tags = book.types(objects(item.tags).filter((t) => t.isMeta !== true).map((t) => t.key).filter((key): key is string => typeof key === 'string')).slice(0, 40)
-    if (!id || !title || item.isStandard === false || item.userStatus === 'solved') return []
-    if (!whole(item.level, query.low, query.high) || (query.tag && query.tag !== ANY && !tags.includes(query.tag))) return []
+    if (item.userStatus === 'solved') return drop('solved')
+    if (!whole(item.level, query.low, query.high)) return drop('level')
+    if (query.tag && query.tag !== ANY && !tags.includes(query.tag)) return drop('tag')
+    if (!id) return drop('judge')
+    if (!title) return drop('title')
+    if (item.isStandard === false) return drop('standard')
     return [{ number: id.number, solvedId: id.solvedId, label: id.label, link: null, title, level: item.level, tags }]
   })
 }
@@ -135,8 +141,8 @@ export class SolvedError extends Error {
   readonly reason: Reason
   constructor(reason: Reason) { super(reason); this.reason = reason }
 }
-/** received와 codes는 결과가 비었을 때 까닭을 찾으려고 남긴다. */
-export interface SavedValue { problems: FoundProblem[]; received?: number; solved?: number; codes?: string[] }
+/** problems 말고는 결과가 비었을 때 까닭을 찾으려고 남긴다. total은 조건에 맞는 전체 문제 수, dropped는 까닭마다 뺀 문제 수다. */
+export interface SavedValue { problems: FoundProblem[]; received?: number; solved?: number; codes?: string[]; total?: number; dropped?: Partial<Record<Drop, number>> }
 export interface Saved { key: string; value: SavedValue; refreshed_at: string }
 export interface Sources {
   configured: boolean
@@ -174,11 +180,13 @@ export async function findPools(queries: ProblemQuery[], source: Sources): Promi
           if (!tag) { found.set(cacheKey(query), { problems: [], received: 0, solved: 0 }); return }
           const payload = await source.search(searchUrl({ ...query, tag }))
           const all = objects(object(payload).problems)
-          const problems = readProblems(payload, query, book)
+          const dropped = {}
+          const problems = readProblems(payload, query, book, dropped)
+          const total = object(payload).total
           const codes = readDiagnostics(payload)
           // 조건을 잘못 알아들은 빈 결과를 "문제가 없다"로 저장하지 않는다.
           if (!problems.length && codes.length) throw new SolvedError('rejected')
-          const value = { problems, received: all.length, solved: all.filter((p) => p.userStatus === 'solved').length, ...(codes.length ? { codes } : {}) }
+          const value = { problems, received: all.length, solved: all.filter((p) => p.userStatus === 'solved').length, dropped, ...(typeof total === 'number' ? { total } : {}), ...(codes.length ? { codes } : {}) }
           found.set(cacheKey(query), value)
           // 저장하지 못해도 조회 결과는 돌려준다.
           await source.save(cacheKey(query), value).catch(() => {})

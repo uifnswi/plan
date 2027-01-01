@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cacheKey, findPools, identify, OTHER_JUDGE, readLink, readProblems, readQueries, readTags, searchUrl, SolvedError, tagBook } from '../supabase/functions/solved-ac/solved.ts'
@@ -112,4 +113,15 @@ test('saved problems are used when solved.ac cannot be asked', async () => {
   assert.deepEqual((await findPools([query], other)).pools[0].problems.map((p) => p.number), [1], 'other saved searches are filtered by level and type')
   const empty = await findPools([query], sources({ configured: false }))
   assert.deepEqual([empty.pools[0].problems, empty.pools[0].savedAt], [[], null])
+})
+
+test('the type list is cached with the signed-in user, because the service role cannot use that table', async () => {
+  const code = await readFile(new URL('../supabase/functions/solved-ac/index.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(code, /(admin\s*\.from|mine)\('catalog_cache'/)
+})
+
+test('a page says how many problems were left out and why', () => {
+  const dropped = {}
+  const left = readProblems({ problems: [item(1), item(2, { level: 12 }), item(3, { userStatus: 'solved' }), item(4, { tags: [{ key: 'bfs' }] }), item(5, { titles: [] }), item(6, { isStandard: false }), item(7, { judgeIds: [] })] }, { tag: 'dp', low: 6, high: 8 }, undefined, dropped)
+  assert.deepEqual([left.length, dropped], [1, { level: 1, solved: 1, tag: 1, title: 1, standard: 1, judge: 1 }])
 })
