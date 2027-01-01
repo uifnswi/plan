@@ -101,6 +101,8 @@ test('archiving hides a subject or project from planning and alerts but keeps ev
   const where = async (id) => one('select date::text, "startTime" from study_tasks where id = $1', [id])
   assert.deepEqual(await where(englishMissed), { date: today, startTime: '09:00' })
   assert.deepEqual(await where(mathMissed), { date: day(-1), startTime: '09:00' })
+  const [move] = (await one("select moves from plan_revisions where kind = 'replan' and restored_at is null")).moves
+  assert.deepEqual([move.id, move.date, move.time], [englishMissed, day(-1), '09:00'], 'reports read where the plan was before')
 
   // 알림
   await db.query(`insert into push_subscriptions (endpoint,p256dh,auth_key,time_zone,daily_time,weekly)

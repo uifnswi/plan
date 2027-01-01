@@ -64,7 +64,12 @@ const tables = {
   planner_settings: [{ current_project: 'project', notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [0], restDates: Array.from({ length: 12 }, (_, i) => day(i * 3)) }],
   personal_events: Array.from({ length: 10 }, (_, i) => ({ id: `event-${i}`, title: LONG, date: day(i - 3), startTime: '12:00', endTime: '13:00', repeatId: null })),
   study_sessions: tasks.slice(0, 40).map((t, i) => ({ taskId: t.id, startedAt: `${day(-(i % 14))}T01:00:00Z`, endedAt: `${day(-(i % 14))}T05:00:00Z`, creditedSeconds: 14_000 })),
-  plan_revisions: Array.from({ length: 8 }, (_, i) => ({ id: `revision-${i}`, created_at: `${day(-i)}T01:00:00Z`, task_ids: ['a', 'b'], kind: i % 2 ? 'replan' : 'import', restored_at: null })),
+  plan_revisions: Array.from({ length: 8 }, (_, i) => ({ id: `revision-${i}`, created_at: `${day(-i)}T01:00:00Z`, task_ids: ['a', 'b'], kind: i % 2 ? 'replan' : 'import', restored_at: null, moves: [] })),
+  archive_periods: [
+    { id: 'a', projectId: null, subjectId: 'subject-8', startedAt: `${day(-3)}T01:00:00Z`, endedAt: null, recordedAt: `${day(-3)}T01:00:00Z` },
+    { id: 'b', projectId: null, subjectId: 'subject-1', startedAt: `${day(-15)}T01:00:00Z`, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-15)}T01:00:00Z` },
+    { id: 'c', projectId: 'project', subjectId: null, startedAt: null, endedAt: `${day(-1)}T01:00:00Z`, recordedAt: `${day(-12)}T01:00:00Z` },
+  ],
   baekjoon_problems: Array.from({ length: 30 }, (_, i) => ({ number: 30_000 + i, title: i % 2 ? LONG : UNBROKEN, difficulty: '플래티넘 V', category: LONG, url: 'https://www.acmicpc.net/problem/1000', solvedOn: i % 3 ? null : today })),
   push_subscriptions: [{ daily_time: '08:30:00', weekly: true }],
 }
@@ -262,7 +267,13 @@ async function run(browser, size) {
         note(`reader ${id}`, await page.evaluate(() => [...document.querySelectorAll('iframe, canvas')].filter((el) => el.tagName === 'IFRAME' && el.getBoundingClientRect().height > innerHeight).map((el) => `player is taller than the screen: ${Math.round(el.getBoundingClientRect().height)} > ${innerHeight}`)))
       }
     },
-    async report() { await go('/report'); for (const range of ['일간', '주간', '월간']) { await button(range, true).click(); await page.waitForTimeout(250); await page.locator('main summary').first().click(); await check(`report ${range}`); await page.locator('main summary').first().click() } await bottom('report') },
+    async report() {
+      await go('/report')
+      const look = async (name) => { await page.waitForTimeout(250); await page.locator('main summary').first().click(); await check(`report ${name}`); await page.locator('main summary').first().click() }
+      for (const range of ['일간', '주간', '월간', '직접 선택']) { await button(range, true).click(); await look(range); await button(/^이전 /).click(); await look(`${range} past`) }
+      for (const name of ['시작하는 날', '끝나는 날']) { await button(new RegExp(name)).click(); await page.waitForTimeout(80); note('report picker', await measure(page, '.picker:popover-open')); note('report picker', await reachable(page, '.picker:popover-open')); await page.keyboard.press('Escape') }
+      await bottom('report')
+    },
     async manager() {
       await go('/manager')
       await page.getByLabel('학습 계획 JSON').fill(JSON.stringify([{ subjectId: uid, date: today, startTime: '09:00', title: LONG, scope: UNBROKEN, plannedMinutes: 60 }, { subjectId: uid, date: today, startTime: '11:00', title: UNBROKEN, scope: LONG, plannedMinutes: 60 }]))

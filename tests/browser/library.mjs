@@ -40,7 +40,7 @@ const korean = pdf([...head(1, '/Font<</F1 5 0 R>>'), stream(`BT /F1 40 Tf 60 70
   '<</Type/FontDescriptor/FontName/HYSMyeongJo-Medium/Flags 6/FontBBox[0 -148 1001 880]/ItalicAngle 0/Ascent 880/Descent -148/CapHeight 700/StemV 60>>'])
 
 const output = await mkdtemp(join(process.cwd(), '.planner-browser-files-'))
-const origin = 'http://127.0.0.1:4178'
+const origin = `http://127.0.0.1:${process.env.PLANNER_PORT || 4178}`
 let server
 let browser
 const failures = []
@@ -835,7 +835,7 @@ const stored = (page) => page.evaluate(() => new Promise((resolve) => {
 
 try {
   await build({ logLevel: 'error', build: { outDir: output } })
-  server = await preview({ logLevel: 'error', build: { outDir: output }, preview: { host: '127.0.0.1', port: 4178, strictPort: true } })
+  server = await preview({ logLevel: 'error', build: { outDir: output }, preview: { host: '127.0.0.1', port: Number(process.env.PLANNER_PORT || 4178), strictPort: true } })
   browser = await chromium.launch({ channel: process.env.PLANNER_CHROME_CHANNEL || 'chrome', headless: true })
   const only = process.argv[2]?.split(',')
   const names = Object.keys(cases).filter((name) => !only || only.includes(name))

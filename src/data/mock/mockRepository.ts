@@ -3,7 +3,7 @@ import { NotConnectedError, type AuthRepository, type PlannerRepository } from '
 import type { ViewingPlace } from '../places'
 import { studiedDays, weekOf } from '../frequency'
 import { markSections } from '../progress'
-import type { FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
+import type { ArchivePeriod, FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
 import { examples } from './proposals'
 import { buildReport, deletionScope } from '../report'
@@ -19,6 +19,10 @@ const db = structuredClone({
   settings: seed.settings,
 })
 let kept: KeptRecord[] = []
+/** 예시의 오늘. 보관한 시각은 서버처럼 저장소가 정한다. */
+const now = () => new Date(`${seed.TODAY}T12:00`).toISOString()
+// 예시의 끝난 프로젝트는 언제 보관했는지 정해 두지 않았다.
+let archivePeriods: ArchivePeriod[] = [{ id: 'archive-past', projectId: seed.pastProject.id, subjectId: null, startedAt: null, endedAt: null, recordedAt: now() }]
 const proposals = new Map<string, PlanProposal>()
 const history: PlanHistoryItem[] = []
 const files = new Map<string, File>()
@@ -37,6 +41,12 @@ function patchIn<T extends { id: string }>(list: T[], id: string, patch: Partial
 function add<T>(list: T[], item: T) {
   list.push(item)
   return reply(item)
+}
+
+function recordArchive(target: Pick<ArchivePeriod, 'projectId' | 'subjectId'>, was: boolean, is: boolean) {
+  const open = archivePeriods.find((p) => p.projectId === target.projectId && p.subjectId === target.subjectId && !p.endedAt)
+  if (is && !was) archivePeriods.push({ id: newId('archive'), ...target, startedAt: now(), endedAt: null, recordedAt: now() })
+  else if (!is && open) open.endedAt = now()
 }
 
 const subjectsOf = (projectId: string) => db.subjects.filter((s) => s.projectId === projectId)
@@ -64,6 +74,7 @@ function removeSubjects(ids: string[]) {
   kept = kept.filter((k) => !ids.includes(k.subjectId))
   removeMaterials((m) => ids.includes(m.subjectId))
   db.subjects = db.subjects.filter((s) => !ids.includes(s.id))
+  archivePeriods = archivePeriods.filter((p) => !ids.includes(p.subjectId ?? ''))
 }
 
 export const mockRepository: PlannerRepository = {
@@ -73,13 +84,17 @@ export const mockRepository: PlannerRepository = {
   getCurrentProject: () => reply(project(db.currentProjectId)),
   setCurrentProject: (id) => { db.currentProjectId = id; return reply(project(id)) },
   createProject: (input) => add(db.projects, { ...input, id: newId('project'), status: 'active' }),
-  updateProject: (id, patch) => patchIn<Project>(db.projects, id, patch),
+  updateProject: (id, patch) => {
+    if (patch.status) recordArchive({ projectId: id, subjectId: null }, project(id)?.status === 'completed', patch.status === 'completed')
+    return patchIn<Project>(db.projects, id, patch)
+  },
   deleteProject: (id) => {
     const rest = db.projects.filter((p) => p.id !== id)
     const next = rest.find((p) => p.status === 'active') ?? rest[0]
     if (!next) return Promise.reject(new Error('마지막 프로젝트는 지울 수 없음'))
     removeSubjects(subjectsOf(id).map((s) => s.id))
     db.projects = rest
+    archivePeriods = archivePeriods.filter((p) => p.projectId !== id)
     if (db.currentProjectId === id) db.currentProjectId = next.id
     return reply(undefined)
   },
@@ -91,7 +106,12 @@ export const mockRepository: PlannerRepository = {
 
   listSubjects: (projectId) => reply(subjectsOf(projectId)),
   createSubject: (projectId, input) => add(db.subjects, { ...input, id: newId('subject'), projectId, progress: 0, archivedAt: null }),
-  updateSubject: (id, patch) => patchIn<Subject>(db.subjects, id, patch),
+  updateSubject: (id, patch) => {
+    if (patch.archivedAt === undefined) return patchIn<Subject>(db.subjects, id, patch)
+    const was = db.subjects.find((s) => s.id === id)?.archivedAt ?? null
+    recordArchive({ projectId: null, subjectId: id }, was !== null, patch.archivedAt !== null)
+    return patchIn<Subject>(db.subjects, id, { ...patch, archivedAt: patch.archivedAt && (was ?? now()) })
+  },
   deleteSubject: (id) => { removeSubjects([id]); return reply(undefined) },
 
   listTasks: (projectId, from, to) =>
@@ -159,7 +179,9 @@ export const mockRepository: PlannerRepository = {
     return file ? Promise.resolve(file) : Promise.reject(new Error(`파일이 없음: ${id}`))
   },
 
-  getReport: (projectId, range) => reply(buildReport(range, seed.TODAY, tasksOf(projectId), subjectsOf(projectId), isRest, [], keptOf(projectId))),
+  getReport: (projectId, period) => reply(buildReport({
+    period, today: seed.TODAY, tasks: tasksOf(projectId), subjects: subjectsOf(projectId), project: project(projectId), isRest, kept: keptOf(projectId), archivePeriods,
+  })),
 
   getWeeklyFrequency: (projectId) => {
     const studied = studiedDays(tasksOf(projectId), [], keptOf(projectId))
@@ -168,7 +190,7 @@ export const mockRepository: PlannerRepository = {
 
   getExportSource: () => reply({
     currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,
-    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], kept, settings: db.settings,
+    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], kept, archivePeriods, settings: db.settings,
   }),
 
   getSettings: () => reply(db.settings),

@@ -8,7 +8,7 @@ import { createPlaces, mergePlaces, syncPlaces, type LocalPlaces, type Places } 
 import { markSections } from './progress'
 import type { UploadOptions } from './repository'
 import type {
-  FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportRange, Settings, StudyTask, Subject,
+  FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportPeriod, Settings, StudyTask, Subject,
 } from './types'
 
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
@@ -115,9 +115,9 @@ export function usePlaces(materialId: string, wanted: boolean) {
 /** 화면을 막지 않는다. 확인하지 못하면 null */
 export const useStorageUsage = () => useQuery(read(['storage-usage'], () => repository.getStorageUsage()))
 
-export function useReport(range: ReportRange) {
+export function useReport(period: ReportPeriod) {
   const project = useActiveProject()
-  return useSuspenseQuery(read(['report', project.id, range], () => repository.getReport(project.id, range))).data
+  return useSuspenseQuery(read(['report', project.id, period.range, period.from, period.to], () => repository.getReport(project.id, period))).data
 }
 
 /** 이번 주의 최소 학습 빈도. 화면을 막지 않고, 읽는 동안이나 읽지 못하면 빈 목록이다. 공부 기록이 바뀌면 리포트와 함께 새로 읽는다. */
