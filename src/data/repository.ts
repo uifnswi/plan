@@ -3,7 +3,7 @@ import type { StorageUsage } from './fileRules'
 import type { SendPlace, ViewingPlace } from './places'
 import type {
   Account, AiConnection, DeletionScope, FixedEvent, KeptRecord, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, PlanHistoryItem,
-  PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch,
+  PlanProposal, Project, Report, ReportRange, Settings, StudyTask, Subject, TaskPatch, WeeklyFrequency,
 } from './types'
 
 export interface DownloadOptions { onProgress?: (ratio: number) => void; signal?: AbortSignal }
@@ -74,6 +74,8 @@ export interface PlannerRepository {
   getStorageUsage(): Promise<StorageUsage | null>
 
   getReport(projectId: string, range: ReportRange): Promise<Report>
+  /** 이번 주에 과목마다 최소 학습 빈도를 얼마나 채웠는지. 보관한 과목은 빼고, 보관한 프로젝트면 빈 목록이다. */
+  getWeeklyFrequency(projectId: string): Promise<WeeklyFrequency[]>
   /** 내보낼 데이터. 모든 프로젝트를 읽고, 계정과 인증 정보는 넣지 않는다. */
   getExportSource(): Promise<ExportSource>
 

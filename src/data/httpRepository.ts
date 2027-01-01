@@ -67,6 +67,7 @@ export const httpRepository: PlannerRepository = {
   getExportSource: () => request('/export'),
 
   getReport: (p, range) => request(`/projects/${id(p)}/report${query({ range })}`),
+  getWeeklyFrequency: (p) => request(`/projects/${id(p)}/weekly-frequency`),
 
   getSettings: () => request('/settings'),
   updateSettings: (patch) => send('PATCH', '/settings', patch),

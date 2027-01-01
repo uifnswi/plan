@@ -1,5 +1,6 @@
 import { addDays, daysBetween, weekdayOf } from '@/lib/date'
 import type { ExportSession } from './exportData'
+import { studiedDays, weekOf } from './frequency'
 import { buildReport, deletionScope } from './report'
 import { clearCachedFiles } from './localFiles'
 import { clearPendingUploads, discardFiles, fileVersion, getStorageUsage, openFile, replaceFile } from './materialFiles'
@@ -31,6 +32,19 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
     rows.push(...next)
     if (next.length < 500) return rows
   }
+}
+
+const restDay = (settings: Settings) => (date: string) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date))
+
+/** 공부한 시간을 셀 때 읽는 것. 일정, 끝난 타이머 구간, 지운 일정의 기록 */
+async function studyRecords(projectId: string) {
+  const [tasks, sessions, kept] = await Promise.all([
+    supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
+    page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds,study_tasks!inner(subjects!inner(projectId))')
+      .eq('study_tasks.subjects.projectId', projectId).eq('kind', 'study').not('ended_at', 'is', null).order('id').range(from, to)),
+    supabaseRepository.listKeptRecords(projectId),
+  ])
+  return { tasks, sessions, kept }
 }
 
 const storedContent = async (id: string) =>
@@ -196,16 +210,23 @@ export const supabaseRepository: PlannerRepository = {
   },
   getStorageUsage,
   async getReport(projectId, range) {
-    const [tasks, subjects, settings, sessions, kept] = await Promise.all([
-      supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
+    const [{ tasks, sessions, kept }, subjects, settings] = await Promise.all([
+      studyRecords(projectId),
       page((from, to) => db().from('subjects').select('id,archivedAt').eq('projectId', projectId).order('id').range(from, to)),
       supabaseRepository.getSettings(),
-      page((from, to) => db().from('study_sessions').select('taskId:task_id,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds,study_tasks!inner(subjects!inner(projectId))')
-        .eq('study_tasks.subjects.projectId', projectId).eq('kind', 'study').not('ended_at', 'is', null).order('id').range(from, to)),
-      supabaseRepository.listKeptRecords(projectId),
     ])
-    return buildReport(range, today(), tasks, subjects,
-      (date) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date)), sessions, kept)
+    return buildReport(range, today(), tasks, subjects, restDay(settings), sessions, kept)
+  },
+  async getWeeklyFrequency(projectId) {
+    const [{ tasks, sessions, kept }, subjects, settings, project] = await Promise.all([
+      studyRecords(projectId),
+      page((from, to) => db().from('subjects').select('id,minimumFrequency').eq('projectId', projectId).is('archivedAt', null).order('id').range(from, to)),
+      supabaseRepository.getSettings(),
+      db().from('projects').select('status').eq('id', projectId).single(),
+    ])
+    if (result(project)!.status !== 'active') return []
+    const studied = studiedDays(tasks, sessions, kept)
+    return subjects.map((s) => weekOf(s, studied.get(s.id), today(), restDay(settings)))
   },
   async getExportSource() {
     const [projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, settings, current] = await Promise.all([

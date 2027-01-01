@@ -114,6 +114,7 @@ Wanted Sans Variable 한 가지(SIL OFL). 크기와 굵기로만 위계를 만�
 | VideoFrame | 보던 곳부터 여는 유튜브 플레이어(`src/features/library`) |
 | LessonView | 강의 플레이어, 지금 강의와 완료 버튼. 자료 보기 화면에서만 쓴다(`src/features/library`) |
 | PermanentDelete | 과목과 프로젝트의 영구 삭제. 사라지는 것을 개수로 쓰고 확인하는 말을 적게 한다(`src/features/goals`). 그 밖의 삭제는 DeleteButton |
+| StudyWeek | 한 주에 공부한 날. 공부한 날만 과목 색이 차고, 목표를 채운 주에는 웃는다(`src/features/goals`) |
 | Progress | 올리기, 받기, 조회의 진행률. ink 테두리와 채움 |
 | Toaster | `notify('문장')`으로 띄우는 저장 결과와 오류 |
 | SubjectShape, ShapeGlyph | fill 0~1, done |

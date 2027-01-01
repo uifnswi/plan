@@ -160,6 +160,17 @@ export interface Report {
   recentDays: ({ date: string; rest: boolean } & TimePair)[]
 }
 
+/** 한 과목이 한 주(월요일~일요일)에 공부한 날과 최소 학습 빈도 */
+export interface WeeklyFrequency {
+  subjectId: SubjectId
+  /** 매일 공부하기. 쉬는 날은 target과 count에 넣지 않는다. */
+  daily: boolean
+  /** 이번 주에 공부할 날 수. 목표를 정하지 않았으면 null */
+  target: number | null
+  count: number
+  days: { date: string; studied: boolean; rest: boolean }[]
+}
+
 /** 영구 삭제로 함께 사라지는 것 */
 export interface DeletionScope {
   subjects: number
