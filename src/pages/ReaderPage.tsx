@@ -1,5 +1,5 @@
 import { ArrowLeft, ExternalLink, Pause, Play } from 'lucide-react'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { readerPath, routes } from '@/app/routes'
 import { Button, ButtonLink } from '@/components/Button'
@@ -9,13 +9,11 @@ import { countsLessons, youtubeVideoId } from '@/data/progress'
 import type { Material, StudyTask } from '@/data/types'
 import { applyPlaylist } from '@/features/library/applyCatalog'
 import { viewableOf } from '@/features/library/content'
-import { FileViewer } from '@/features/library/FileViewer'
-import { LessonView } from '@/features/library/LessonView'
+import { Loading } from '@/app/Loading'
 import { Contents, ProgressForm } from '@/features/library/MaterialProgress'
 import { OldProgress } from '@/features/library/OldProgress'
 import { PageFix } from '@/features/library/PageFix'
 import { PlaylistLookup } from '@/features/library/PlaylistLookup'
-import { VideoFrame } from '@/features/library/VideoFrame'
 import { useLessons } from '@/features/library/useLessons'
 import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
@@ -23,6 +21,9 @@ import { clock } from '@/lib/date'
 import { notify } from '@/lib/notify'
 
 const isReal = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+const FileViewer = lazy(() => import('@/features/library/FileViewer').then((m) => ({ default: m.FileViewer })))
+const LessonView = lazy(() => import('@/features/library/LessonView').then((m) => ({ default: m.LessonView })))
+const VideoFrame = lazy(() => import('@/features/library/VideoFrame').then((m) => ({ default: m.VideoFrame })))
 
 /** 자료를 보면서 타이머와 진도를 함께 다룬다. */
 export function ReaderPage() {
@@ -70,7 +71,9 @@ function ReaderBody({ material, places }: { material: Material; places: Places }
       <main className={`grid gap-12 ${lessons ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
         <div className="min-w-0">
           <PageFix material={material} pages={pages} />
-          {lessons ? <LessonView material={material} subject={subject} lessons={lessons} places={places} /> : <Viewer material={material} places={places} />}
+          <Suspense fallback={<Loading />}>
+            {lessons ? <LessonView material={material} subject={subject} lessons={lessons} places={places} /> : <Viewer material={material} places={places} />}
+          </Suspense>
         </div>
         <aside aria-label="진도와 목차" className="space-y-10 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto lg:px-1">
           {countsLessons(material) ? <OldProgress material={material} /> : <ProgressForm material={material} pages={pages} />}

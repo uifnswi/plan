@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { addDays } from '@/lib/date'
 import { notify } from '@/lib/notify'
 import { authRepository, repository } from '.'
@@ -7,6 +7,7 @@ import { queueCompletion } from './offline'
 import { createPlaces, mergePlaces, syncPlaces, type LocalPlaces, type Places } from './places'
 import { markSections } from './progress'
 import type { UploadOptions } from './repository'
+import { currentProject, listOtherDayTasks } from './supabaseRepository'
 import type {
   FixedEvent, Material, NewFixedEvent, NewMaterial, NewProject, NewSubject, NewTask, Project, ReportPeriod, Settings, StudyTask, Subject,
 } from './types'
@@ -14,18 +15,40 @@ import type {
 const read = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey, queryFn })
 
 export const useToday = () => useSuspenseQuery({ ...read(['today'], () => repository.getToday()), networkMode: 'always' }).data
-export const useProjects = () => useSuspenseQuery(read(['projects'], () => repository.listProjects())).data
-export const useActiveProject = () => useSuspenseQuery(read(['project', 'current'], () => repository.getCurrentProject())).data
+const projectsQuery = read(['projects'], () => repository.listProjects())
+const isSupabase = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+export const useProjects = () => useSuspenseQuery(projectsQuery).data
+function useCurrentProjectQuery() {
+  const client = useQueryClient()
+  return read(['project', 'current'], () => isSupabase
+    ? currentProject(client.fetchQuery(projectsQuery))
+    : repository.getCurrentProject())
+}
+export function useSupabaseProjectBootstrap() {
+  const current = useCurrentProjectQuery()
+  const [projects, selection] = useQueries({ queries: [projectsQuery, current] })
+  if (projects.error && !projects.data) throw projects.error
+  if (selection.error && selection.data === undefined) throw selection.error
+  return selection.data === undefined ? undefined : projects.data
+}
+export function useActiveProject() {
+  const project = useSuspenseQuery(useCurrentProjectQuery()).data
+  if (!project) throw new Error('첫 프로젝트를 만들어 주세요.')
+  return project
+}
 export const useSettings = () => useSuspenseQuery(read(['settings'], () => repository.getSettings())).data
-export const useAccount = () => useSuspenseQuery({ ...read(['account'], () => authRepository.getAccount()), networkMode: 'always' }).data
+const accountQuery = { ...read(['account'], () => authRepository.getAccount()), networkMode: 'always' as const }
+export const useAccount = () => useSuspenseQuery(accountQuery).data
+export const useAccountState = () => useQuery(accountQuery)
 export const useAiConnection = () => useSuspenseQuery(read(['ai-connection'], () => repository.getAiConnection())).data
 export const useExampleRequests = () => useSuspenseQuery(read(['ai-examples'], () => repository.listExampleRequests())).data
 export const usePlanHistory = () => useSuspenseQuery(read(['plan-history'], () => repository.listPlanHistory())).data
 
 /** subjects는 지금 공부하는 과목, archived는 보관한 과목이다. byId는 둘 다 찾는다. */
+const subjectsQuery = (id: string) => read(['subjects', id], () => repository.listSubjects(id))
 export function useSubjects() {
   const project = useActiveProject()
-  const { data } = useSuspenseQuery(read(['subjects', project.id], () => repository.listSubjects(project.id)))
+  const { data } = useSuspenseQuery(subjectsQuery(project.id))
   const byId = (id: string): Subject => {
     const subject = data.find((s) => s.id === id)
     if (!subject) throw new Error(`과목을 찾을 수 없음: ${id}`)
@@ -34,16 +57,22 @@ export function useSubjects() {
   return { subjects: data.filter((s) => !s.archivedAt), archived: data.filter((s) => s.archivedAt), byId }
 }
 
+const tasksQuery = (id: string, from: string, to: string) =>
+  read(['tasks', id, from, to], () => repository.listTasks(id, from, to))
+
+const activeTasks = (project: Project, tasks: StudyTask[], subjects: Subject[]) => {
+  const archived = new Set(subjects.filter((s) => s.archivedAt).map((s) => s.id))
+  return project.status === 'completed' ? [] : tasks.filter((task) => !archived.has(task.subjectId))
+}
+
 interface TaskOptions {
   /** 보관한 과목과 프로젝트의 일정도 넣는다. 기록을 보거나 공부 시간을 셀 때만 쓴다. */
   archived?: boolean
 }
 function useTasks(from: string, to: string, { archived: all = false }: TaskOptions = {}) {
   const project = useActiveProject()
-  const { archived } = useSubjects()
-  const { data } = useSuspenseQuery(read(['tasks', project.id, from, to], () => repository.listTasks(project.id, from, to)))
-  if (all) return data
-  return project.status === 'completed' ? [] : data.filter((t) => !archived.some((s) => s.id === t.subjectId))
+  const [subjects, tasks] = useSuspenseQueries({ queries: [subjectsQuery(project.id), tasksQuery(project.id, from, to)] })
+  return all ? tasks.data : activeTasks(project, tasks.data, subjects.data)
 }
 /** 프로젝트의 모든 일정. 캘린더에서 앞뒤 달까지 보이므로 기간보다 넉넉하게 읽는다. */
 export function useProjectTasks(options?: TaskOptions) {
@@ -54,10 +83,40 @@ export function useTodayTasks(options?: TaskOptions) {
   const today = useToday()
   return useTasks(today, today, options)
 }
-/** 지운 일정에 남은 공부 기록. 읽는 동안에는 빈 목록이다. */
+export function useTimerTasks() {
+  const project = useActiveProject()
+  const today = useToday()
+  const tasks = useQuery(tasksQuery(project.id, today, today))
+  const subjects = useQuery(subjectsQuery(project.id))
+  return {
+    tasks: tasks.data && subjects.data ? activeTasks(project, tasks.data, subjects.data) : [],
+    ready: tasks.isSuccess && subjects.isSuccess,
+  }
+}
+
+export function useOtherDayTasks() {
+  const project = useActiveProject()
+  const today = useToday()
+  const client = useQueryClient()
+  const from = addDays(project.startDate, -45)
+  const to = addDays(project.endDate, 45)
+  const relevant = (tasks: StudyTask[]) => tasks.filter((t) => t.date !== today && (!t.done || t.doneOn === today))
+  return useQuery({
+    ...read(['tasks', project.id, 'other-days', from, to, today], async () => relevant(
+      isSupabase ? await listOtherDayTasks(project.id, from, to, today) : await repository.listTasks(project.id, from, to),
+    )),
+    initialData: () => {
+      if (navigator.onLine) return undefined
+      const cached = client.getQueryData<StudyTask[]>(tasksQuery(project.id, from, to).queryKey)
+      return cached && relevant(cached)
+    },
+    initialDataUpdatedAt: 0,
+  })
+}
+/** 지운 일정에 남은 공부 기록. 첫 화면을 막지 않는다. */
 export function useKeptRecords() {
   const project = useActiveProject()
-  return useQuery(read(['kept-records', project.id], () => repository.listKeptRecords(project.id))).data ?? []
+  return useQuery(read(['kept-records', project.id], () => repository.listKeptRecords(project.id)))
 }
 export const useFixedEvents = (from: string, to: string) =>
   useSuspenseQuery(read(['fixed-events', from, to], () => repository.listFixedEvents(from, to))).data
@@ -66,6 +125,13 @@ export const useFixedEvents = (from: string, to: string) =>
 export function useMaterials() {
   const project = useActiveProject()
   return useSuspenseQuery(read(['materials', project.id], () => repository.listMaterials(project.id))).data
+}
+export function useTaskMaterials(wanted: boolean) {
+  const project = useActiveProject()
+  return useQuery({
+    ...read(['materials', project.id], () => repository.listMaterials(project.id)),
+    enabled: wanted,
+  }).data ?? []
 }
 /** 서버가 느려도 자료를 여는 것을 이보다 오래 막지 않는다. */
 const PLACES_TIMEOUT = 5_000
@@ -167,6 +233,7 @@ function useTaskMutation<V extends { id: string }>(
     onSuccess: (_result, v) => {
       // 날짜나 시각이 바뀌면 다른 기간의 목록과 순서도 달라진다.
       if ('patch' in v) void client.invalidateQueries({ queryKey: ['tasks'] })
+      else void client.invalidateQueries({ queryKey: ['tasks'], predicate: ({ queryKey }) => queryKey[2] === 'other-days' })
       for (const key of ['report', 'kept-records', 'running-timer']) void client.invalidateQueries({ queryKey: [key] })
       void client.invalidateQueries({ queryKey: ['subjects'] })
       void client.invalidateQueries({ queryKey: ['materials'] })

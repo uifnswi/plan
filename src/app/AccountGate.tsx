@@ -1,24 +1,42 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Navigate } from 'react-router'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Navigate, useLocation } from 'react-router'
 import { Button } from '@/components/Button'
 import { DatePicker } from '@/components/DatePicker'
 import { Field, TextInput } from '@/components/Field'
 import { isMock, repository } from '@/data'
-import { useAccount, useProjects, useToday } from '@/data/hooks'
+import { useAccountState, useProjects, useSupabaseProjectBootstrap, useToday } from '@/data/hooks'
 import { addDays } from '@/lib/date'
 import { routes } from './routes'
 import { OfflineGate } from './OfflineGate'
+import { Loading } from './Loading'
+import { loadToday } from './loadToday'
 
 export function AccountGate({ children }: { children: ReactNode }) {
   return isMock ? children : <RequireAccount>{children}</RequireAccount>
 }
 
 function RequireAccount({ children }: { children: ReactNode }) {
-  const account = useAccount()
+  const { data: account, error } = useAccountState()
+  const { pathname } = useLocation()
+  useEffect(() => {
+    if (account && pathname === routes.today.path) void loadToday().catch(() => {})
+  }, [account, pathname])
+  if (account === undefined) {
+    if (error) throw error
+    return <Loading />
+  }
   if (!account) return <Navigate to={routes.login.path} replace />
-  const project = <RequireProject>{children}</RequireProject>
+  const project = import.meta.env.VITE_DATA_SOURCE === 'supabase'
+    ? <RequireSupabaseProject>{children}</RequireSupabaseProject>
+    : <RequireProject>{children}</RequireProject>
   return account.id ? <OfflineGate key={account.id} id={account.id}>{project}</OfflineGate> : project
+}
+
+function RequireSupabaseProject({ children }: { children: ReactNode }) {
+  const projects = useSupabaseProjectBootstrap()
+  if (!projects) return <Loading />
+  return projects.length ? children : <FirstProject />
 }
 
 function RequireProject({ children }: { children: ReactNode }) {
@@ -31,7 +49,10 @@ function FirstProject() {
   const [start, setStart] = useState(today)
   const create = useMutation({
     mutationFn: repository.createProject,
-    onSuccess: (_project, _input, _result, { client }) => client.invalidateQueries({ queryKey: ['projects'] }),
+    onSuccess: async (project, _input, _result, { client }) => {
+      client.setQueryData(['project', 'current'], project)
+      await client.invalidateQueries({ queryKey: ['projects'] })
+    },
   })
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { Button } from '@/components/Button'
 import { useActiveProject, useArchiveProject } from '@/data/hooks'
 import { routes } from './routes'
+import { Loading } from './Loading'
 
 const mainNav = [routes.today, routes.calendar, routes.goals, routes.library, routes.report, routes.manager]
 const tabs = [
@@ -52,7 +53,7 @@ export function Shell() {
         </div>
       )}
 
-      <main id="main"><Suspense fallback={<p className="py-16 text-muted">불러오는 중이에요</p>}><Outlet /></Suspense></main>
+      <main id="main"><Suspense fallback={<Loading />}><Outlet /></Suspense></main>
 
       <nav aria-label="주요 화면" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-ink bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
         {tabs.map(({ path, label, icon: Icon }) => (

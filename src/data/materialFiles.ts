@@ -1,4 +1,3 @@
-import { Upload } from 'tus-js-client'
 import { FileError, fileErrorCode, serverRefusal, type StorageUsage } from './fileRules'
 import { keepsFiles, readLocalFile, removeLocalFiles, saveLocalFile } from './localFiles'
 import type { DownloadOptions, UploadOptions } from './repository'
@@ -35,6 +34,8 @@ function endpoint() {
 }
 
 async function resumable(uid: string, materialId: string, file: File, { onProgress, signal }: UploadOptions) {
+  const { Upload } = await import('tus-js-client')
+  signal?.throwIfAborted()
   const fingerprint = `planner:${uid}:${materialId}:${file.name}:${file.size}:${file.lastModified}`
   const metadata = { bucketName: 'study-materials', objectName: `${uid}/${materialId}/${crypto.randomUUID()}`, contentType: file.type }
   await new Promise<void>((resolve, reject) => {

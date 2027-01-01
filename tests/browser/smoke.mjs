@@ -32,8 +32,11 @@ try {
     minimumFrequency: '', note: '', color: 'sky', shape: 'clover' }
   const task = { id: 'task', subjectId: subject.id, date: now, title: '첫 단원', scope: '1장', startTime: '09:00', plannedMinutes: 30,
     studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 }
+  const previousDay = new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10)
+  const completedEarly = { ...task, id: 'other-day-task', date: previousDay, title: '다른 날 단원', done: true, doneOn: now, loggedSeconds: 900 }
   const settings = { current_project: project.id, notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
   let completionRequests = 0
+  const reads = []
   const problems = []
 
   await context.route('https://planner-browser-test.supabase.co/**', async (route) => {
@@ -42,6 +45,7 @@ try {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS', 'Access-Control-Allow-Headers': '*' }
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const resource = url.pathname.split('/').at(-1)
+    if (request.method() === 'GET') reads.push(url)
     if (resource === 'user') return route.fulfill({ json: user, headers })
     let rows = []
     if (resource === 'projects') rows = [project]
@@ -64,8 +68,10 @@ try {
         Object.assign(task, request.postDataJSON())
       }
       const equalDate = url.searchParams.getAll('date')
-      rows = equalDate.some((condition) => condition.startsWith('gte.') && task.date < condition.slice(4)
-        || condition.startsWith('lte.') && task.date > condition.slice(4)) ? [] : [task]
+      rows = (request.method() === 'PATCH' ? [task] : [task, completedEarly]).filter((entry) =>
+        !equalDate.some((condition) => condition.startsWith('gte.') && entry.date < condition.slice(4)
+          || condition.startsWith('lte.') && entry.date > condition.slice(4)
+          || condition === `neq.${entry.date}`))
       if (url.searchParams.has('sectionId')) rows = []
     }
     const single = request.method() === 'PATCH' || request.headers().accept?.includes('vnd.pgrst.object')
@@ -89,10 +95,19 @@ try {
   assert.deepEqual([sent.get('provider'), sent.get('prompt'), sent.get('redirect_to')], ['google', 'select_account', origin])
   await page.goto(origin + '/login')
   await page.evaluate((value) => localStorage.setItem('sb-planner-browser-test-auth-token', JSON.stringify(value)), session)
+  reads.length = 0
+  await page.goto(origin)
+  const checkbox = page.getByRole('checkbox', { name: '한국사 첫 단원 완료' })
+  await checkbox.waitFor()
+  await page.getByText('30분 중 15분 공부했어요').waitFor()
+  assert.equal(reads.filter((url) => url.pathname.endsWith('/projects')).length, 1, 'project bootstrap shares its list query')
+  assert.equal(reads.filter((url) => url.pathname.endsWith('/materials')).length, 0, 'today has no linked materials')
+  const taskReads = reads.filter((url) => url.pathname.endsWith('/study_tasks'))
+  assert.equal(taskReads.filter((url) => url.searchParams.has('or')).length, 1, 'other-day rows have a single filtered query')
+  assert.equal(taskReads.filter((url) => url.searchParams.has('date') && url.searchParams.get('select')?.includes('title') && !url.searchParams.has('or')).length, 1, 'today opens with a single unfiltered day range')
   await page.goto(origin + '/settings')
   await page.getByRole('switch', { name: '이 기기에 오프라인 학습 정보 저장' }).click()
   await page.goto(origin)
-  const checkbox = page.getByRole('checkbox', { name: '한국사 첫 단원 완료' })
   await checkbox.waitFor()
   await page.waitForFunction(() => {
     const storage = Object.entries(localStorage).find(([key]) => key.endsWith(':snapshot'))

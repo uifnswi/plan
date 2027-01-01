@@ -39,11 +39,20 @@ export default defineConfig({
       workbox: {
         importScripts: ['/study-push.js'],
         // 글꼴은 100개 가까이로 나뉘어 있어 쓰인 것만 저장한다.
-        // mjs는 PDF Worker다. 화면과 같은 버전을 함께 보관한다.
+        // 처음 여는 화면과 UI 공용 자산만 설치 때 미리 받는다.
         globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
-        globIgnores: ['pdfjs/**'],
+        globIgnores: [
+          'pdfjs/**',
+          '**/{CalendarPage,ReportPage,ReaderPage,MaterialEditor,TaskEditor,FileViewer,LessonView,VideoFrame,PdfView,pdf,pdf.worker.min,browser}-*.{js,mjs,css}',
+        ],
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
+          // 큰 화면과 파일 도구는 사용자가 연 버전을 그때 기기에 저장한다.
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/assets\/.+\.(js|mjs|css)$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: 'planner-visited-assets', expiration: { maxEntries: 80 } },
+          },
           { urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts' } },
           // 기기에 저장한 PDF를 오프라인에서도 그릴 수 있게 한다.
           { urlPattern: /\/pdfjs\//, handler: 'StaleWhileRevalidate', options: { cacheName: 'pdf-assets' } },

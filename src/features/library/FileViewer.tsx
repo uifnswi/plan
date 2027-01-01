@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import { Progress } from '@/components/Progress'
@@ -10,9 +10,11 @@ import { PAGE_UNIT, savedPages } from '@/data/pages'
 import { PAGE_WAIT, PDF_ITEM, type Places } from '@/data/places'
 import type { Material } from '@/data/types'
 import { notify } from '@/lib/notify'
-import { PdfView } from './PdfView'
+import { Loading } from '@/app/Loading'
 import { useMaterialFile } from './useMaterialFile'
 import { useRecordPages } from './usePdfPages'
+
+const PdfView = lazy(() => import('./PdfView').then((m) => ({ default: m.PdfView })))
 
 export function FileViewer({ material: m, pdf, places }: { material: Material; pdf: boolean; places: Places }) {
   const { file, error, ratio, retry } = useMaterialFile(m)
@@ -33,7 +35,7 @@ export function FileViewer({ material: m, pdf, places }: { material: Material; p
   return (
     <>
       <KeepOffer material={m} file={file} />
-      {pdf ? (
+      {pdf ? <Suspense fallback={<Loading />}>
         <PdfView
           file={file} title={m.title} onPages={(count) => { if (savedPages(m.content) !== count) void record(m, count) }} savedPage={m.completed}
           startPage={places.get(PDF_ITEM) ?? (pages ? m.completed + 1 : 1)} onPage={(page) => places.note(PDF_ITEM, page, PAGE_WAIT)}
@@ -42,7 +44,7 @@ export function FileViewer({ material: m, pdf, places }: { material: Material; p
             else update.mutate({ id: m.id, patch: { completed: page } }, { onSuccess: () => notify('진도를 저장했어요') })
           } : undefined}
         />
-      ) : <ImageView file={file} title={m.title} />}
+      </Suspense> : <ImageView file={file} title={m.title} />}
     </>
   )
 }
