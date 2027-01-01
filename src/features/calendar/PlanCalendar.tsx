@@ -101,7 +101,8 @@ export function PlanCalendar(p: Props) {
       eventInteractive
       editable
       longPressDelay={350}
-      dayMaxEvents={compact ? 6 : 4}
+      // 일정이 많은 주는 접지 않고 칸을 늘려 모두 보여 준다.
+      dayMaxEvents={false}
       allDaySlot={false}
       slotMinTime={`${firstHour}:00`}
       slotMaxTime="24:00"
@@ -180,9 +181,6 @@ export function PlanCalendar(p: Props) {
       slotHeaderFormat={{ hour: 'numeric', hour12: false }}
       nowIndicatorLineClass="-mt-px border border-ink"
       nowIndicatorDotClass="-m-[5px] size-2.5 rounded-full bg-ink"
-      moreLinkClass="mx-1 cursor-pointer rounded text-caption text-muted"
-      moreLinkContent={({ num }) => `${num}개 더`}
-      moreLinkClick="timeGridDay"
     />
   )
 }
