@@ -139,6 +139,9 @@ export function SettingsPage() {
           </div>
         )}
       </Section>
+      <Section id="privacy" title="개인정보" detail="모으는 정보와 쓰는 곳, 지우는 방법을 적어 두었어요.">
+        <ButtonLink to={routes.privacy.path} variant="outline">개인정보 처리방침 보기</ButtonLink>
+      </Section>
       {account?.id && (
         <Section id="offline" title="오프라인으로 보기" detail="이 기기에 열어 본 화면의 학습 정보를 저장해요. 오프라인에서 완료한 일정은 접속이 돌아오면 동기화돼요.">
           <Switch label="이 기기에 오프라인 학습 정보 저장" checked={offline} onChange={(on) => {

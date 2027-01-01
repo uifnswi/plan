@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/library.mjs && node tests/browser/archive.mjs && node tests/browser/report.mjs && node tests/browser/repeats.mjs && node tests/browser/layout.mjs",
+    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/library.mjs && node tests/browser/archive.mjs && node tests/browser/report.mjs && node tests/browser/repeats.mjs && node tests/browser/coding.mjs && node tests/browser/layout.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

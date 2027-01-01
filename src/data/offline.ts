@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { notify } from '@/lib/notify'
 
 const prefix = 'planner-offline-v1'
-const snapshotKeys = new Set(['projects', 'project', 'subjects', 'tasks', 'kept-records', 'fixed-events', 'materials', 'settings', 'report', 'plan-history', 'ai-connection', 'ai-examples', 'baekjoon'])
+const snapshotKeys = new Set(['projects', 'project', 'subjects', 'tasks', 'kept-records', 'fixed-events', 'materials', 'settings', 'report', 'plan-history', 'ai-connection', 'ai-examples', 'baekjoon', 'coding-attempts', 'coding-settings'])
 const key = (id: string, kind: string) => `${prefix}:${id}:${kind}`
 const enabled = (id: string) => localStorage.getItem(key(id, 'enabled')) === 'yes'
 

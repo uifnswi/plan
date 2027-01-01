@@ -126,13 +126,123 @@ export type TaskPatch = Partial<NewTask & Pick<StudyTask, 'done' | 'doneOn' | 'l
 export type NewFixedEvent = Omit<FixedEvent, 'id' | 'repeatId'>
 export type NewProject = Pick<Project, 'name' | 'startDate' | 'endDate' | 'availableMinutes' | 'autoReplan' | 'dailyProblemMinimum'>
 
+/** 코딩테스트 문제. 처음에는 백준 문제만 있었다. */
 export interface BaekjoonProblem {
+  /** 백준 번호. 백준에 없는 문제는 10억에 solved.ac 번호를 더한 값이다. */
   number: number
+  solvedId?: number | null
+  /** 백준이 아닌 사이트의 이름과 번호. 예: "정올 1234" */
+  label?: string | null
+  /** 백준이 아닌 사이트의 원본 주소 */
+  link?: string | null
   title: string
   difficulty: string
   category: string
   url: string
   solvedOn: string | null
+  /** solved.ac 난이도. 1은 브론즈 V, 30은 루비 I. 직접 적은 문제는 null */
+  level?: number | null
+  /** solved.ac 유형의 이름표. 직접 적은 문제는 비어 있다. */
+  tags?: string[]
+  /** 추천해서 배정한 문제의 종류. 직접 적었으면 null */
+  kind?: ProblemKind | null
+  /** 처음 배정한 날짜. 일정을 옮겨도 바뀌지 않는다. */
+  assignedFor?: string | null
+  /** 연결된 일정. 일정을 지우면 null */
+  taskId?: string | null
+  /** 푼 날짜를 solved.ac에서 불러왔다. */
+  solvedSynced?: boolean
+}
+/** 연결한 solved.ac 계정 */
+export interface SolvedAccount {
+  handle: string
+  /** 0은 티어 없음, 1은 브론즈 V, 31은 마스터 */
+  tier: number | null
+  /** 티어가 지금 값으로 바뀐 것을 안 시각 */
+  tierAt: string
+  rating: number | null
+  solvedCount: number | null
+  /** 유형 이름표마다 solved.ac에서 푼 문제 수 */
+  tagSolved: Record<string, number>
+  /** 끝까지 불러온 마지막 시각. 아직 없으면 null */
+  syncedAt: string | null
+  autoSync: boolean
+  /** 처음 연결한 날. 그 전에 밖에서 푼 문제는 지난 목표 달성에 세지 않는다. */
+  startedOn: string
+}
+/** solved.ac에서 불러온 풀이. 날짜는 한국 시간이다. */
+export interface ExternalSolve {
+  problemId: number
+  subId: string
+  number: number | null
+  title: string
+  label: string | null
+  link: string | null
+  level: number
+  /** solved.ac가 푼 날짜를 주지 않았으면 null */
+  solvedOn: string | null
+}
+/** not_connected부터는 계정 연결에서만 나온다. ended는 연결이 끝나 지워졌다는 뜻이다. */
+export type SolvedReason = NonNullable<ProblemSearch['reason']> | 'not_connected' | 'ended' | 'scope' | 'invalid_state'
+/** events는 날짜가 있는 풀이 기록의 수, listed는 푼 문제 목록의 수. 목록을 읽지 못했으면 null */
+export interface SolvedSync { reason: SolvedReason | null; more?: boolean; completed?: number; events?: number; listed?: number | null }
+export interface ProblemLink { solvedId: number; label: string; link: string }
+/** 복습, 적정, 도전 */
+export type ProblemKind = 'review' | 'fit' | 'stretch'
+/** 혼자 해결, 힌트 참고, 해설 참고, 해결 실패 */
+export type ProblemResult = 'alone' | 'hint' | 'solution' | 'failed'
+export interface ProblemAttempt {
+  id: string
+  number: number
+  result: ProblemResult
+  triedOn: string
+  createdAt: string
+}
+/** 프로젝트마다 하나. 하루 목표 문제 수는 Project.dailyProblemMinimum에 있다. */
+export interface CodingSettings {
+  /** 일정을 넣을 과목 */
+  subjectId: SubjectId | null
+  language: string
+  /** 잘 모르면 null */
+  currentLevel: number | null
+  /** solved.ac를 연결했으면 그 티어를 현재 실력으로 쓴다. */
+  useTier: boolean
+  targetLevel: number
+  mode: 'auto' | 'weak' | 'pick'
+  /** mode가 pick일 때 고른 유형 */
+  tags: string[]
+  /** 한 문제에 쓸 시간(분) */
+  minutes: number
+  startTime: string
+  /** 현재 실력을 정한 시각. 저장소가 정한다. */
+  levelSetAt: string
+}
+export interface ProblemQuery { tag: string; low: number; high: number; page: number }
+export interface FoundProblem { number: number; solvedId: number | null; label: string | null; link: string | null; title: string; level: number; tags: string[] }
+export interface ProblemPool extends ProblemQuery {
+  problems: FoundProblem[]
+  /** 지금 조회하지 못해 전에 저장한 문제를 준다. */
+  stale: boolean
+  savedAt: string | null
+  /** 이번에 받은 문제 수와 그중 이미 푼 문제 수 */
+  received?: number
+  solved?: number
+}
+export interface ProblemSearch {
+  pools: ProblemPool[]
+  /** 조회하지 못한 이유. 모두 조회했으면 null */
+  reason: 'key_required' | 'key_invalid' | 'busy' | 'unavailable' | 'rejected' | null
+}
+/** 일정과 함께 저장할 문제 */
+export interface ProblemAssignment extends FoundProblem {
+  difficulty: string
+  category: string
+  kind: ProblemKind
+  subjectId: SubjectId
+  date: string
+  startTime: string
+  plannedMinutes: number
+  scope: string
 }
 export type NewSubject = Omit<Subject, 'id' | 'projectId' | 'progress' | 'archivedAt'>
 export type NewMaterial = Omit<Material, 'id' | 'completedByTask'>

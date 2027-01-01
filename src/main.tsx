@@ -6,7 +6,7 @@ import { AccountGate } from './app/AccountGate'
 import { ErrorView } from './app/ErrorView'
 import { Loading } from './app/Loading'
 import { loadToday } from './app/loadToday'
-import { routes } from './app/routes'
+import { routes, SOLVED_CALLBACK } from './app/routes'
 import { Shell } from './app/Shell'
 import { Toaster } from './components/Toaster'
 import { TimerProvider } from './features/timer/TimerProvider'
@@ -24,6 +24,8 @@ const SettingsPage = page(() => import('./pages/SettingsPage').then((m) => m.Set
 const TodayPage = page(() => loadToday().then((m) => m.TodayPage))
 const ReaderPage = page(() => import('./pages/ReaderPage').then((m) => m.ReaderPage))
 const CalendarPage = page(() => import('./pages/CalendarPage').then((m) => m.CalendarPage))
+const PrivacyPage = page(() => import('./pages/PrivacyPage').then((m) => m.PrivacyPage))
+const SolvedCallbackPage = page(() => import('./pages/SolvedCallbackPage').then((m) => m.SolvedCallbackPage))
 const ReportPage = page(() => import('./pages/ReportPage').then((m) => m.ReportPage))
 
 const router = createBrowserRouter([
@@ -32,12 +34,15 @@ const router = createBrowserRouter([
     hydrateFallbackElement: <Loading />,
     children: [
       { path: routes.login.path, element: <AuthPage /> },
+      // 로그인하지 않아도 읽을 수 있다.
+      { path: routes.privacy.path, element: <Suspense fallback={<Loading />}><PrivacyPage /></Suspense> },
       // 예전 회원가입 주소
       { path: '/signup', element: <Navigate to={routes.login.path} replace /> },
       {
         element: <Suspense fallback={<Loading />}><AccountGate><TimerProvider><Outlet /></TimerProvider></AccountGate></Suspense>,
         children: [
           { path: routes.focus.path, element: <FocusPage /> },
+          { path: SOLVED_CALLBACK, element: <SolvedCallbackPage /> },
           { path: routes.reader.path, element: <ReaderPage /> },
           {
             element: <Shell />,

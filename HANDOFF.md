@@ -14,6 +14,16 @@
 - 과목별 최소 학습 빈도([#21](https://github.com/uifnswi/plan/issues/21))와 지난 기간 리포트·보관 이력([#17](https://github.com/uifnswi/plan/issues/17))은 2027-01-01에 배포했다. 운영 번들을 대체 응답으로 열어 확인했고, 로그인한 운영 계정에서는 확인이 남아 있다. 과목이나 프로젝트를 보관하고 다시 활성화했을 때 `archive_periods`에 이력이 남는지도 이때 본다. 집계 규칙과 한계는 [ARCHITECTURE.md](ARCHITECTURE.md)의 "지난 기간 리포트"에 있다.
 - 후속 작업: 직접 옮긴 일정의 지난 달성률([#24](https://github.com/uifnswi/plan/issues/24)), 지난 목표·쉬는 날·자료 진도의 이력([#25](https://github.com/uifnswi/plan/issues/25)), 동시에 돌릴 때 가끔 실패하는 강의 재생 테스트([#26](https://github.com/uifnswi/plan/issues/26))
 
+## 코딩테스트 추천과 solved.ac 계정 연결 (#33)
+
+브랜치 `feat/33-problem-recommendation`([PR #34](https://github.com/uifnswi/plan/pull/34))에 구현했다. 2027-01-01에 마이그레이션 019와 020, Edge Function `solved-ac`를 운영에 적용했다. 기존 테이블 16개의 내용과 권한은 전후가 같았다. 순서와 앱 등록은 [DEPLOYMENT.md](DEPLOYMENT.md), 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)의 "코딩테스트 문제 추천"과 "solved.ac 계정 연결"에 있다.
+
+- 사용자가 solved.ac 개발자 약관 원문을 확인했고 제4~8조를 지키라고 했다. 공식 API v4와 공식 OAuth만 쓴다.
+- **실제로 확인한 것**: OAuth 연결, 티어·레이팅·푼 문제 수, 유형별 푼 수. 이때 v4의 유형 이름표가 예전과 달라 추천이 비고, 활동 기록에 예전 풀이가 없는 것을 찾아 고쳤다. 푼 문제 목록은 136개로 solved.ac와 같았고, 예전 풀이라 날짜는 없었다. 유형 24개는 모두 공식 유형 목록과 이어졌다. 추천 후보가 적었던 것은 `isStandard`로 거른 탓이라 그 조건을 없앴다.
+- **확인이 남은 것**: `isStandard` 조건을 없앤 뒤의 실제 추천 결과, 한 시간 뒤의 토큰 갱신, 날짜가 있는 새 풀이의 동기화와 일정 완료, 연결 해제.
+- 규칙, 토큰 갱신, 권한, 중복, 해제는 단위 테스트와 내장 DB로, 화면은 예시 데이터와 대체 응답으로 확인했다.
+- **한계**: solved.ac가 푼 즉시 알려 주지 않아 동기화해야 반영된다. 추천한 뒤 난이도나 유형이 바뀌어도 저장한 값은 그대로다. 사용 언어로 문제를 거르지 않는다. solved.ac에서 먼저 연결을 끊으면 다음 동기화 때 지워진다.
+
 ## 반복 일정의 일괄 수정·삭제 (#30)
 
 2027-01-01에 마이그레이션 018을 먼저 적용하고 [PR #31](https://github.com/uifnswi/plan/pull/31)을 병합해 배포했다.

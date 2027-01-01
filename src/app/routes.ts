@@ -16,6 +16,9 @@ export const routes = {
   settings: { path: '/settings', label: '설정' },
   focus: { path: '/focus', label: '타이머' },
   login: { path: '/login', label: '로그인' },
+  privacy: { path: '/privacy', label: '개인정보 처리방침' },
 } satisfies Record<string, RouteInfo>
 
+/** solved.ac에서 돌아오는 주소. 앱 등록 화면에 적은 값, Edge Function의 CALLBACK과 같아야 한다. */
+export const SOLVED_CALLBACK = '/solved/callback'
 export const readerPath = (materialId: string) => `/library/${encodeURIComponent(materialId)}`

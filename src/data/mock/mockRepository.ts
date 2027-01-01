@@ -4,8 +4,10 @@ import type { ViewingPlace } from '../places'
 import { studiedDays, weekOf } from '../frequency'
 import { markSections } from '../progress'
 import type { EventChange, TaskChange } from '../repeats'
-import type { ArchivePeriod, FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, Project, StudyTask, Subject } from '../types'
+import type { ArchivePeriod, BaekjoonProblem, CodingSettings, FixedEvent, KeptRecord, Material, PlanHistoryItem, PlanProposal, ProblemAttempt, Project, StudyTask, Subject } from '../types'
 import * as seed from './fixtures'
+import { ANY_TYPE } from '../coding'
+import { catalog } from './problems'
 import { examples } from './proposals'
 import { buildReport, deletionScope } from '../report'
 
@@ -26,6 +28,13 @@ const now = () => new Date(`${seed.TODAY}T12:00`).toISOString()
 let archivePeriods: ArchivePeriod[] = [{ id: 'archive-past', projectId: seed.pastProject.id, subjectId: null, startedAt: null, endedAt: null, recordedAt: now() }]
 const proposals = new Map<string, PlanProposal>()
 const history: PlanHistoryItem[] = []
+/** 처음에는 비어 있다. 추천을 해 보면 채워진다. */
+let problems: (BaekjoonProblem & { projectId: string })[] = []
+let attempts: (ProblemAttempt & { projectId: string; setSolved: boolean })[] = []
+const codingSettings = new Map<string, CodingSettings>()
+const problemOf = (projectId: string, number: number) => problems.find((p) => p.projectId === projectId && p.number === number)
+const blank = { solvedOn: null, solvedSynced: false, solvedId: null, label: null, link: null, level: null, tags: [], kind: null, assignedFor: null, taskId: null }
+const problemUrl = (number: number) => `https://www.acmicpc.net/problem/${number}`
 const files = new Map<string, File>()
 const places = new Map<string, ViewingPlace[]>()
 let sequence = 0
@@ -100,13 +109,16 @@ export const mockRepository: PlannerRepository = {
     if (!next) return Promise.reject(new Error('마지막 프로젝트는 지울 수 없음'))
     removeSubjects(subjectsOf(id).map((s) => s.id))
     db.projects = rest
+    problems = problems.filter((p) => p.projectId !== id)
+    attempts = attempts.filter((a) => a.projectId !== id)
+    codingSettings.delete(id)
     archivePeriods = archivePeriods.filter((p) => p.projectId !== id)
     if (db.currentProjectId === id) db.currentProjectId = next.id
     return reply(undefined)
   },
 
   getDeletionScope: (projectId, subjectId) => reply(deletionScope({
-    subjects: subjectsOf(projectId), tasks: tasksOf(projectId), kept: keptOf(projectId), problems: 0,
+    subjects: subjectsOf(projectId), tasks: tasksOf(projectId), kept: keptOf(projectId), problems: problems.filter((p) => p.projectId === projectId).length,
     materials: db.materials.filter((m) => subjectsOf(projectId).some((s) => s.id === m.subjectId)),
   }, subjectId)),
 
@@ -128,6 +140,7 @@ export const mockRepository: PlannerRepository = {
     const task = db.tasks.find((t) => t.id === id)
     if (task && task.studiedSeconds + task.loggedSeconds > 0) kept.push({ ...task, sessions: [], deletedAt: new Date().toISOString() })
     db.tasks = db.tasks.filter((t) => t.id !== id)
+    for (const p of problems) if (p.taskId === id) p.taskId = null
     return reply(undefined)
   },
   listKeptRecords: (projectId) => reply(keptOf(projectId)),
@@ -195,6 +208,70 @@ export const mockRepository: PlannerRepository = {
     return file ? Promise.resolve(file) : Promise.reject(new Error(`파일이 없음: ${id}`))
   },
 
+  listProblems: (projectId) => reply(problems.filter((p) => p.projectId === projectId).sort((a, b) => a.number - b.number)),
+  saveProblem: (projectId, data, number) => {
+    if (number === undefined) {
+      if (problemOf(projectId, data.number!)) return Promise.reject(new Error('이미 등록한 번호'))
+      problems.push({ ...blank, projectId, number: data.number!, title: data.title!, difficulty: data.difficulty!, category: data.category!, url: problemUrl(data.number!) })
+    } else Object.assign(problemOf(projectId, number)!, data)
+    return reply(undefined)
+  },
+  deleteProblem: (projectId, number) => {
+    problems = problems.filter((p) => p.projectId !== projectId || p.number !== number)
+    attempts = attempts.filter((a) => a.projectId !== projectId || a.number !== number)
+    return reply(undefined)
+  },
+  listKnownProblems: () => reply(problems.map((p) => p.number)),
+  listAttempts: (projectId) => reply(attempts.filter((a) => a.projectId === projectId)),
+  getCodingSettings: (projectId) => reply(codingSettings.get(projectId) ?? null),
+  saveCodingSettings: (projectId, settings, dailyGoal) => {
+    const before = codingSettings.get(projectId)
+    codingSettings.set(projectId, { ...settings, levelSetAt: before && before.currentLevel === settings.currentLevel ? before.levelSetAt : new Date().toISOString() })
+    project(projectId).dailyProblemMinimum = dailyGoal
+    return reply(undefined)
+  },
+  findProblems: (queries) => reply({
+    reason: null,
+    pools: queries.map((q) => ({ ...q, stale: false, savedAt: null, problems: q.page > 1 ? [] : catalog.filter((p) => (q.tag === ANY_TYPE || p.tags.includes(q.tag)) && p.level >= q.low && p.level <= q.high) })),
+  }),
+  // 예시에서는 계정을 연결할 수 없다. 연결된 것처럼 보여 주지 않는다.
+  findProblemLinks: () => reply([]),
+  getSolvedAccount: () => reply(null),
+  listExternalSolves: () => reply([]),
+  startSolvedConnect: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  finishSolvedConnect: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  syncSolved: () => reply({ reason: 'not_connected' }),
+  setSolvedAutoSync: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  disconnectSolved: () => Promise.reject(new NotConnectedError('예시에서는 solved.ac를 연결할 수 없음')),
+  assignProblems: (projectId, entries) => {
+    if (entries.some((e) => problems.some((p) => p.number === e.number))) return Promise.reject(new Error('이미 배정한 문제'))
+    for (const { subjectId, date, startTime, plannedMinutes, scope, ...problem } of entries) {
+      const taskId = newId('task')
+      db.tasks.push({ id: taskId, subjectId, date, startTime, plannedMinutes, scope, title: `${problem.label ?? `백준 ${problem.number}번`} ${problem.title}`, studiedSeconds: 0, done: false, doneOn: null, loggedSeconds: 0 })
+      problems.push({ ...blank, ...problem, projectId, url: problem.link ?? problemUrl(problem.number), assignedFor: date, taskId })
+    }
+    return reply(undefined)
+  },
+  recordProblemResult: (projectId, number, result, triedOn, loggedSeconds) => {
+    const problem = problemOf(projectId, number)!
+    const setSolved = result !== 'failed' && !problem.solvedOn
+    attempts.push({ id: newId('attempt'), projectId, number, result, triedOn, createdAt: new Date().toISOString(), setSolved })
+    if (setSolved) problem.solvedOn = triedOn
+    const task = db.tasks.find((t) => t.id === problem.taskId)
+    if (task && !task.done) Object.assign(task, { done: true, doneOn: triedOn, loggedSeconds })
+    return reply(undefined)
+  },
+  removeProblemResult: (projectId, id) => {
+    const removed = attempts.find((a) => a.id === id)!
+    attempts = attempts.filter((a) => a !== removed)
+    if (removed.setSolved) {
+      const next = attempts.filter((a) => a.projectId === projectId && a.number === removed.number && a.result !== 'failed').sort((a, b) => a.triedOn.localeCompare(b.triedOn))[0]
+      if (next) next.setSolved = true
+      problemOf(projectId, removed.number)!.solvedOn = next?.triedOn ?? null
+    }
+    return reply(undefined)
+  },
+
   getReport: (projectId, period) => reply(buildReport({
     period, today: seed.TODAY, tasks: tasksOf(projectId), subjects: subjectsOf(projectId), project: project(projectId), isRest, kept: keptOf(projectId), archivePeriods,
   })),
@@ -206,7 +283,8 @@ export const mockRepository: PlannerRepository = {
 
   getExportSource: () => reply({
     currentProjectId: db.currentProjectId, projects: db.projects, subjects: db.subjects.map(({ progress: _progress, ...s }) => s), tasks: db.tasks,
-    fixedEvents: db.fixedEvents, materials: db.materials, problems: [], sessions: [], kept, archivePeriods, settings: db.settings,
+    fixedEvents: db.fixedEvents, materials: db.materials, problems, attempts: attempts.map(({ setSolved: _setSolved, ...a }) => a),
+    codingSettings: [...codingSettings].map(([projectId, s]) => ({ ...s, projectId })), externalSolves: [], sessions: [], kept, archivePeriods, settings: db.settings,
   }),
 
   getSettings: () => reply(db.settings),

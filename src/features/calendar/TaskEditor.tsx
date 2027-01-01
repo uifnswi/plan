@@ -13,6 +13,7 @@ import { scopeProblem } from '@/data/pages'
 import { doneIds, sectionChoices } from '@/data/progress'
 import { taskChangeOf, type TaskChange } from '@/data/repeats'
 import type { NewTask, StudyTask, TaskSlot } from '@/data/types'
+import { TaskProblem } from '@/features/coding/TaskProblem'
 import { usePdfPages } from '@/features/library/usePdfPages'
 import { useStudiedSeconds, useTimer } from '@/features/timer/TimerProvider'
 import { TimerRecords } from '@/features/timer/TimerRecords'
@@ -128,6 +129,7 @@ export function TaskEditor({ task, slot, top, onClose }: { task?: StudyTask; slo
           <Button variant="quiet" className="-mr-3 !px-3" onClick={() => setLogging(true)}>기록 고치기</Button>
         </div>
       )}
+      {task && <TaskProblem task={task} />}
       {task && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <TimerRecords taskId={task.id} />}
       <form onSubmit={submit} className="space-y-5">
         <Field label="과목">

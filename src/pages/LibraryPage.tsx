@@ -29,10 +29,10 @@ export function LibraryPage() {
   const { subjects, archived, byId } = useSubjects()
   const [editing, setEditing] = useState<'new' | Material | null>(null)
   // 자료를 보다가 돌아오면 그 자료를 다시 펼친다.
-  const from = useLocation().state as { selectedId?: string; archived?: boolean } | null
+  const from = useLocation().state as { selectedId?: string; archived?: boolean; filter?: Filter; connected?: boolean } | null
   const returned = from?.selectedId
   const isArchived = (m: Material) => archived.some((s) => s.id === m.subjectId)
-  const [picked, setFilter] = useState<Filter>(from?.archived || materials.some((m) => m.id === returned && isArchived(m)) ? 'archived' : 'all')
+  const [picked, setFilter] = useState<Filter>(from?.archived || materials.some((m) => m.id === returned && isArchived(m)) ? 'archived' : from?.filter ?? 'all')
   const filter = picked === 'archived' && !archived.length ? 'all' : picked
   const [selectedId, setSelectedId] = useState<string | null>(returned ?? null)
   const shown = materials.filter((m) => isArchived(m) === (filter === 'archived') && groups[filter].kinds.includes(m.kind))
@@ -51,8 +51,8 @@ export function LibraryPage() {
         </div>
       </div>
       <StorageWarning />
-      {filter === 'coding' && import.meta.env.VITE_DATA_SOURCE === 'supabase' && <BaekjoonProblems />}
-      {shown.length === 0 && (
+      {filter === 'coding' && <Suspense fallback={<Loading />}><BaekjoonProblems connected={from?.connected === true} /></Suspense>}
+      {shown.length === 0 && (filter !== 'coding' || !subjects.length) && (
         <div className="mt-12 border-t border-ink pt-8">
           <p className="text-heading font-semibold">{filter === 'archived' ? '보관한 과목에는 자료가 없어요' : materials.some((m) => !isArchived(m)) ? '이 종류의 자료가 없어요' : '책장이 비어 있어요'}</p>
           {filter !== 'archived' && <p className="mt-2 mb-5 text-muted">{subjects.length ? '공부할 교재나 강의를 추가해 주세요.' : '자료를 추가하려면 과목이 먼저 있어야 해요.'}</p>}

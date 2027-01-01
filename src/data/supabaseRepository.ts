@@ -9,7 +9,9 @@ import { clearPlaces, syncPlaces, type ViewingPlace } from './places'
 import { markSections } from './progress'
 import type { AuthRepository, PlannerRepository } from './repository'
 import { db, owner, result } from './supabaseClient'
-import type { ArchivePeriod, BaekjoonProblem, FixedEvent, KeptRecord, Material, NewTask, PlanMove, Project, Settings, StudyTask, Subject } from './types'
+import type {
+  ArchivePeriod, BaekjoonProblem, CodingSettings, ExternalSolve, FixedEvent, KeptRecord, Material, NewTask, PlanMove, ProblemAttempt, ProblemLink, ProblemSearch, Project, Settings, SolvedAccount, SolvedReason, SolvedSync, StudyTask, Subject,
+} from './types'
 
 const select = 'id,name,startDate,endDate,status,availableMinutes,autoReplan,dailyProblemMinimum'
 const defaults: Settings = { notifications: { exam: true, schedule: true, missed: true, replan: true }, restWeekdays: [], restDates: [] }
@@ -18,6 +20,12 @@ const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '
 const taskFields = 'id,subjectId,materialId,sectionId,date,startTime,title,scope,plannedMinutes,studiedSeconds,done,doneOn,loggedSeconds,locked,repeatId'
 const materialFields = 'id,subjectId,kind,title,source,unit,total,completed,sections,content'
 const keptFields = 'id,subjectId,title,scope,date,startTime,plannedMinutes,studiedSeconds,loggedSeconds,done,doneOn,sessions,deletedAt'
+const problemFields = 'number,solvedId,label,link,title,difficulty,category,url,solvedOn,solvedSynced,level,tags,kind,assignedFor,taskId'
+const solveFields = 'problemId,subId,number,title,label,link,level,solvedOn'
+/** 푼 날짜를 아는 것과, 목록에서만 알아 날짜와 취소 기록이 모두 없는 것. 취소된 풀이는 뺀다. */
+const isSolved = 'solvedOn.not.is.null,clearedAt.is.null'
+const attemptFields = 'id,number,result,triedOn,createdAt'
+const codingFields = 'subjectId,language,currentLevel,useTier,targetLevel,mode,tags,minutes,startTime,levelSetAt'
 const archiveFields = 'id,projectId,subjectId,startedAt,endedAt,recordedAt'
 const eventFields = 'id,title,date,startTime,endTime,repeatId'
 const subjectFields = 'id,projectId,name,goal,currentLevel,examDate,priority,minimumFrequency,note,color,shape,archivedAt'
@@ -33,6 +41,13 @@ async function page<T>(read: (from: number, to: number) => PromiseLike<{ data: T
     rows.push(...next)
     if (next.length < 500) return rows
   }
+}
+
+/** solved.ac 요청은 모두 이 함수를 거친다. 로그인한 계정의 토큰만 서버가 쓴다. */
+async function solvedAc<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().functions.invoke<T>('solved-ac', { body })
+  if (error || !data) throw new Error('solved.ac에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.')
+  return data
 }
 
 const restDay = (settings: Settings) => (date: string) => settings.restDates.includes(date) || settings.restWeekdays.includes(weekdayOf(date))
@@ -93,7 +108,7 @@ export const supabaseRepository: PlannerRepository = {
       supabaseRepository.listTasks(projectId, '0001-01-01', '9999-12-31'),
       supabaseRepository.listMaterials(projectId),
       supabaseRepository.listKeptRecords(projectId),
-      subjectId ? [] : listBaekjoonProblems(projectId),
+      subjectId ? [] : supabaseRepository.listProblems(projectId),
     ])
     return deletionScope({ subjects, tasks, materials, kept, problems: problems.length }, subjectId)
   },
@@ -234,6 +249,65 @@ export const supabaseRepository: PlannerRepository = {
     result(await db().rpc('save_viewing_place', { material_id: materialId, viewed_item: item, viewed_place: place, age_ms: Math.round(ageMs) }))
   },
   getStorageUsage,
+  listProblems: (projectId) => page<BaekjoonProblem>((from, to) => db().from('baekjoon_problems').select(problemFields).eq('projectId', projectId)
+    .order('number').range(from, to)),
+  async saveProblem(projectId, data, number) {
+    const table = db().from('baekjoon_problems')
+    result(await (number === undefined
+      ? table.insert({ projectId, ...data })
+      : table.update(data).eq('projectId', projectId).eq('number', number)).select('number').single())
+  },
+  async deleteProblem(projectId, number) {
+    result(await db().from('baekjoon_problems').delete().eq('projectId', projectId).eq('number', number).select('number').single())
+  },
+  async listKnownProblems() {
+    const rows = await page<{ number: number }>((from, to) => db().from('baekjoon_problems').select('number').order('projectId').order('number').range(from, to))
+    const solved = await page<{ number: number }>((from, to) => db().from('solved_solves').select('number').not('number', 'is', null).or(isSolved).order('number').range(from, to))
+    return [...rows, ...solved].map((row) => row.number)
+  },
+  listAttempts: (projectId) => page<ProblemAttempt>((from, to) => db().from('baekjoon_attempts').select(attemptFields).eq('projectId', projectId)
+    .order('createdAt').order('id').range(from, to)),
+  async getCodingSettings(projectId) {
+    return result(await db().from('coding_settings').select(codingFields).eq('projectId', projectId).maybeSingle()) as CodingSettings | null
+  },
+  async saveCodingSettings(projectId, settings, dailyProblemMinimum) {
+    result(await db().from('coding_settings').upsert({ owner: await owner(), projectId, ...settings }))
+    await supabaseRepository.updateProject(projectId, { dailyProblemMinimum })
+  },
+  async findProblems(queries) {
+    return solvedAc<ProblemSearch>({ action: 'search', queries })
+  },
+  findProblemLinks: async (ids) => (await solvedAc<{ links?: ProblemLink[] }>({ action: 'links', ids })).links ?? [],
+  async getSolvedAccount() {
+    const [account, settings] = await Promise.all([
+      db().from('solved_accounts').select('handle,tier,tierAt,rating,solvedCount,tagSolved,syncedAt').maybeSingle(),
+      db().from('solved_settings').select('autoSync,startedOn').maybeSingle(),
+    ])
+    const [found, own] = [result(account), result(settings)]
+    return found && own ? { ...found, ...own } as SolvedAccount : null
+  },
+  listExternalSolves: () => page<ExternalSolve>((from, to) => db().from('solved_solves').select(solveFields).or(isSolved)
+    .order('solvedOn', { ascending: false, nullsFirst: false }).order('problemId').order('subId').range(from, to)),
+  startSolvedConnect: (redirectUri, autoSync) => solvedAc<{ reason: SolvedReason | null; url?: string }>({ action: 'start', redirectUri, autoSync }),
+  finishSolvedConnect: (code, state) => solvedAc<{ reason: SolvedReason | null }>({ action: 'finish', code, state }),
+  syncSolved: () => solvedAc<SolvedSync>({ action: 'sync' }),
+  async setSolvedAutoSync(autoSync) {
+    result(await db().from('solved_settings').update({ autoSync }).eq('owner', await owner()).select('autoSync').single())
+  },
+  async disconnectSolved() {
+    const { reason, revoked } = await solvedAc<{ reason: SolvedReason | null; revoked?: boolean }>({ action: 'disconnect' })
+    if (reason) throw new Error(reason)
+    return { revoked: revoked === true }
+  },
+  async assignProblems(projectId, entries) {
+    result(await db().rpc('assign_problems', { project_id: projectId, entries }))
+  },
+  async recordProblemResult(projectId, number, outcome, triedOn, loggedSeconds) {
+    result(await db().rpc('record_problem_result', { project_id: projectId, problem_number: number, outcome, tried_on: triedOn, logged_seconds: loggedSeconds }))
+  },
+  async removeProblemResult(_projectId, attemptId) {
+    result(await db().rpc('remove_problem_result', { attempt_id: attemptId }))
+  },
   async getReport(projectId, period) {
     const [records, subjects, settings, project, archivePeriods, revisions] = await Promise.all([
       studyRecords(projectId),
@@ -260,24 +334,27 @@ export const supabaseRepository: PlannerRepository = {
     return subjects.map((s) => weekOf(s, studied.get(s.id), today(), restDay(settings)))
   },
   async getExportSource() {
-    const [projects, subjects, tasks, fixedEvents, materials, problems, sessions, kept, archivePeriods, settings, current] = await Promise.all([
+    const [projects, subjects, tasks, fixedEvents, materials, problems, attempts, codingSettings, sessions, kept, archivePeriods, settings, current, externalSolves] = await Promise.all([
       supabaseRepository.listProjects(),
       page<Omit<Subject, 'progress'>>((from, to) => db().from('subjects').select(subjectFields).order('id').range(from, to)),
       page((from, to) => db().from('study_tasks').select(taskFields).order('date').order('startTime').order('id').range(from, to)),
       supabaseRepository.listFixedEvents('0001-01-01', '9999-12-31'),
       page<Omit<Material, 'completedByTask'>>((from, to) => db().from('materials').select(materialFields).order('id').range(from, to)),
-      page<BaekjoonProblem & { projectId: string }>((from, to) => db().from('baekjoon_problems').select('projectId,number,title,difficulty,category,url,solvedOn')
+      page<BaekjoonProblem & { projectId: string }>((from, to) => db().from('baekjoon_problems').select(`projectId,${problemFields}`)
         .order('projectId').order('number').range(from, to)),
+      page<ProblemAttempt & { projectId: string }>((from, to) => db().from('baekjoon_attempts').select(`projectId,${attemptFields}`).order('createdAt').order('id').range(from, to)),
+      page<CodingSettings & { projectId: string }>((from, to) => db().from('coding_settings').select(`projectId,${codingFields}`).order('projectId').range(from, to)),
       page<ExportSession>((from, to) => db().from('study_sessions')
         .select('id,taskId:task_id,kind,startedAt:started_at,endedAt:ended_at,creditedSeconds:credited_seconds').order('started_at').order('id').range(from, to)),
       page<KeptRecord>((from, to) => db().from('deleted_task_records').select(keptFields).order('id').range(from, to)),
       listArchivePeriods(),
       supabaseRepository.getSettings(),
       db().from('planner_settings').select('current_project').maybeSingle(),
+      supabaseRepository.listExternalSolves(),
     ])
     return {
       currentProjectId: result(current)?.current_project ?? null,
-      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, sessions, kept, archivePeriods, settings,
+      projects, subjects, tasks: tasks.map(task), fixedEvents, materials, problems, attempts, codingSettings, externalSolves, sessions, kept, archivePeriods, settings,
     }
   },
   async getSettings() {
@@ -377,21 +454,6 @@ export async function replanMissedTasks(projectId: string, date: string): Promis
 
 export async function restoreReplan(id: string) {
   result(await db().rpc('restore_replan', { revision_id: id }))
-}
-
-export const listBaekjoonProblems = (projectId: string) => page<BaekjoonProblem>((from, to) =>
-  db().from('baekjoon_problems').select('number,title,difficulty,category,url,solvedOn').eq('projectId', projectId)
-    .order('number').range(from, to))
-
-export async function saveBaekjoonProblem(projectId: string, data: Partial<Omit<BaekjoonProblem, 'url'>>, number?: number) {
-  const table = db().from('baekjoon_problems')
-  result(await (number === undefined
-    ? table.insert({ projectId, ...data })
-    : table.update(data).eq('projectId', projectId).eq('number', number)).select('number').single())
-}
-
-export async function deleteBaekjoonProblem(projectId: string, number: number) {
-  result(await db().from('baekjoon_problems').delete().eq('projectId', projectId).eq('number', number).select('number').single())
 }
 
 export async function syncTaskCompletion(taskId: string, date: string) {
