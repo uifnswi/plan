@@ -465,6 +465,100 @@ const cases = {
       await context.close()
     }
   },
+  async marksExactly() {
+    // 원본에서 잰 글자 자리와 강조한 자리를 비교한다. 화살표, 공백, 숫자의 폭은 화면의 대체 글꼴과 다르다.
+    const source = await (await browser.newContext({ viewport: { width: 794, height: 1123 } })).newPage()
+    await source.emulateMedia({ media: 'print' })
+    const stops = '승촌 ↔ 대촌119안전센터 ↔ (광주대입구 → ) ↔ 동성고 ↔ 진월대주아파트 ↔ iiii WWWW ↔ 진월동 ↔ 1,234 ↔ 끝'
+    const styles = ['', 'word-spacing:4px', 'letter-spacing:0.5px', 'font-family:Batang,serif', 'transform:rotate(8deg);transform-origin:0 0', 'font-family:Arial,Malgun Gothic']
+    await source.setContent(`<style>@page{size:794px 1123px;margin:0}body{margin:0;font:13px Malgun Gothic,sans-serif}section{position:relative;height:1123px;overflow:hidden;break-after:page}p{position:absolute;left:24px;margin:0;white-space:pre}</style>
+      ${[0, 1, 2].map(() => `<section>${styles.map((style, i) => `<p style="top:${700 + i * 50}px;${style}">${stops}</p>`).join('')}</section>`).join('')}`)
+    const wanted = (word) => source.evaluate((word) => [...document.querySelectorAll('section:first-child p')].flatMap((p) => [...p.textContent.matchAll(new RegExp(word, 'g'))].map(({ index }) => {
+      const range = document.createRange(); range.setStart(p.firstChild, index); range.setEnd(p.firstChild, index + word.length)
+      const box = range.getBoundingClientRect()
+      return { left: box.left / 794, right: box.right / 794 }
+    })), word)
+    const words = ['진월', '동성고', '119', 'WWWW', '1,234', '끝']
+    const expected = Object.fromEntries(await Promise.all(words.map(async (word) => [word, await wanted(word)])))
+    const data = await source.pdf({ preferCSSPageSize: true, printBackground: true })
+    await source.context().close()
+
+    const { context, page } = await open({ ...file('a.pdf', data), viewport: { width: 1000, height: 800 } })
+    await page.goto(`${origin}/library/material`)
+    await page.locator('.pdf-text span').first().waitFor({ state: 'attached' })
+    await page.keyboard.press('Control+f')
+    const field = page.getByLabel('본문에서 찾을 말')
+    const status = page.getByRole('search').getByRole('status')
+    let worst = 0
+    const look = async (word) => {
+      await field.fill(''); await status.filter({ hasText: '찾을 말을 적어 주세요' }).waitFor()
+      await field.fill(word)
+    }
+    const compare = async (word, on = page) => {
+      await on.locator('.pdf-hit-now').waitFor()
+      const marks = await on.evaluate(() => { const sheet = document.querySelector('.pdf-text').getBoundingClientRect(); return [...document.querySelectorAll('.pdf-hit')].map((el) => { const box = el.getBoundingClientRect(); return { left: (box.left - sheet.left) / sheet.width, right: (box.right - sheet.left) / sheet.width } }) })
+      assert.equal(marks.length, expected[word].length, word)
+      marks.forEach((mark, i) => {
+        const off = Math.max(Math.abs(mark.left - expected[word][i].left), Math.abs(mark.right - expected[word][i].right)) * 794
+        worst = Math.max(worst, off)
+        if (off > 2.5) failures.push(`marksExactly ${word} #${i}: ${off.toFixed(1)}px off`)
+      })
+    }
+    for (const word of words) {
+      await look(word)
+      await status.filter({ hasText: `${expected[word].length * 3}개 중 1번째` }).waitFor()
+      await compare(word)
+    }
+    console.log(`     highlight is at most ${worst.toFixed(1)}px off (13px text)`)
+    await shot(page, 'pdf-search-exact')
+
+    // 자간을 맞춘 줄도 한 줄로 복사된다.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const lines = page.locator('.pdf-text > span', { hasText: stops })
+    assert.ok(await lines.first().locator('i').count() > 1, 'the line is fitted in pieces')
+    await lines.first().scrollIntoViewIfNeeded()
+    const row = await lines.first().boundingBox()
+    await page.mouse.move(row.x + 1, row.y + row.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2, { steps: 4 })
+    await page.mouse.move(row.x + row.width - 1, row.y + row.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.press('Control+c')
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), stops)
+
+    // 결과가 같은 자리에 있는 다음 쪽으로 넘어갈 때 화면이 움직이지 않는다.
+    await look('끝'); await status.filter({ hasText: '18개 중 1번째' }).waitFor()
+    await page.locator('.pdf-hit-now').waitFor()
+    for (let i = 2; i <= 6; i++) { await field.press('Enter'); await status.filter({ hasText: `18개 중 ${i}번째` }).waitFor() }
+    await page.waitForTimeout(300)
+    await page.evaluate(() => { window.moves = [scrollY]; addEventListener('scroll', () => window.moves.push(scrollY)) })
+    for (let i = 7; i <= 18; i++) {
+      await field.press('Enter'); await status.filter({ hasText: `18개 중 ${i}번째` }).waitFor()
+      await page.locator('.pdf-hit-now').waitFor()
+      const mark = await page.locator('.pdf-hit-now').boundingBox()
+      assert.ok(mark.y > 100 && mark.y + mark.height <= 800, 'the current result stays on screen')
+    }
+    await page.waitForTimeout(300)
+    const moves = await page.evaluate(() => window.moves)
+    assert.ok(moves[0] > 0, 'the results are below the fold')
+    assert.deepEqual([...new Set(moves)], [moves[0]], `the page must not jump: ${moves}`)
+    await context.close()
+
+    // 휴대전화 폭에서도, 확대해도 맞는다.
+    const phone = await open({ ...file('a.pdf', data), viewport: { width: 390, height: 844 } })
+    await phone.page.goto(`${origin}/library/material`)
+    await phone.page.locator('.pdf-text span').first().waitFor({ state: 'attached' })
+    await phone.page.getByRole('button', { name: '본문 검색' }).click()
+    await phone.page.getByLabel('본문에서 찾을 말').fill('진월')
+    await phone.page.getByRole('search').getByRole('status').filter({ hasText: '36개 중 1번째' }).waitFor()
+    for (let i = 0; i < 3; i++) {
+      await compare('진월', phone.page)
+      await shot(phone.page, `pdf-search-exact-390-${i}`)
+      await phone.page.getByRole('button', { name: '크게' }).click()
+      await phone.page.waitForTimeout(400)
+    }
+    await phone.context.close()
+  },
   async searchesLargePdf() {
     const pages = 1500
     const large = book(Array.from({ length: pages }, (_, i) => Array.from({ length: 45 }, (_, n) => [40, 800 - n * 17, `Page ${i + 1} line ${n + 1} the quick brown fox studies ${n === 40 && i % 100 === 99 ? 'needle' : 'history'}`, 11])))
