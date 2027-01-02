@@ -248,6 +248,73 @@ export const readPercents = (text: string) => [
 /** 비율을 말하지 않았을 때의 기본값. 화면에서 바꿀 수 있다. */
 export const usualPercent = (text: string) => (/조금|살짝|약간/.test(text) ? 15 : /많이|확|대폭|훨씬|집중/.test(text) ? 50 : 30)
 
+// ───────── 과목 이름 ─────────
+
+/** 같은 과목을 부르는 말 */
+const ALIASES = [['컴활', '컴퓨터활용능력', '컴퓨터활용'], ['한능검', '한국사능력검정시험', '한국사능력검정', '한국사'], ['코테', '코딩테스트'], ['토익', 'toeic']]
+/** 줄여 말할 때 빠지는 끝말. "컴활 1급 실기"를 "컴활"이나 "컴활 1급"으로 부른다. */
+const SUFFIX = /(?:\d급|필기|실기|심화|기본|rc|lc|시험|준비|대비|공부)$/
+/** 줄임말 바로 뒤에 붙을 수 있는 말. "한국사람"의 한국사는 과목이 아니다. */
+const FOLLOWS = '은|는|이|가|을|를|의|도|만|과|와|랑|하고|에|로|으로|부터|까지|보다|처럼|말고|빼|대신|시험|공부|비중|과목|시간|복습|실기|필기|준비|일정|문제|강의|수업|진도|목표|집중|쪽|인데|예요'
+const compact = (s: string) => s.replace(/\s/g, '').toLowerCase()
+
+/** 과목을 부를 수 있는 말. 띄어쓰기를 뺀 소문자다. */
+function formsOf(name: string): string[] {
+  const stages = [compact(name)]
+  for (let s = stages[0]!; SUFFIX.test(s);) { s = s.replace(SUFFIX, ''); if (s.length < 2) break; stages.push(s) }
+  const anchor = stages.find((s) => ALIASES.some((group) => group.includes(s)))
+  const others = anchor ? ALIASES.find((group) => group.includes(anchor))! : []
+  return [...new Set([...stages, ...others.flatMap((o) => stages.filter((s) => s.length >= anchor!.length).map((s) => o + s.slice(anchor!.length)))])]
+}
+
+export interface Unclear { words: string; names: string[] }
+/**
+ * 줄임말, 별칭, 띄어쓰기가 다른 과목 이름을 등록된 이름으로 바꾼다. 등록된 과목에서만 찾는다.
+ * 여러 과목에 맞는 말은 바꾸지 않고 unclear로 돌려준다. chosen은 사용자가 그 가운데 고른 과목이다.
+ */
+export function resolveNames(text: string, names: string[], titles: string[] = [], chosen?: string): { text: string; unclear: Unclear[] } {
+  const owners = new Map<string, Set<string>>()
+  for (const n of names) for (const f of formsOf(n)) owners.set(f, (owners.get(f) ?? new Set()).add(n))
+  // 줄임말이 다른 과목의 이름 그대로면 그 과목이다.
+  for (const n of names) owners.set(compact(n), new Set([n]))
+  const word = (f: string) => [...f].map(plain).join(f.length >= 4 ? '\\s*' : '')
+  const pattern = [
+    ...names.map((n) => ({ size: compact(n).length, source: plain(n) })),
+    ...[...owners.keys()].map((f) => ({ size: f.length, source: `(?<![가-힣A-Za-z\\d])${word(f)}${/급$/.test(f) ? '' : '(?!\\s*\\d급)'}(?=$|[^가-힣A-Za-z\\d]|${FOLLOWS})` })),
+  ].sort((a, b) => b.size - a.size).map((x) => x.source).join('|')
+  if (!pattern) return { text, unclear: [] }
+  // 자료 제목 안의 말은 과목으로 바꾸지 않는다.
+  const inside = titles.flatMap((t) => (t.trim() ? [...text.matchAll(new RegExp(plain(t.trim()), 'gi'))].map((m) => [m.index, m.index + m[0].length, compact(t).length] as const) : []))
+  const unclear: Unclear[] = []
+  const replaced = text.replace(new RegExp(pattern, 'gi'), (said: string, at: number) => {
+    const found = [...owners.get(compact(said)) ?? []]
+    if (!found.length || inside.some(([from, to, size]) => at >= from && at + said.length <= to && size > compact(said).length)) return said
+    const name = found.length === 1 ? found[0]! : found.find((n) => n === chosen)
+    if (name) return name
+    if (!unclear.some((u) => compact(u.words) === compact(said))) unclear.push({ words: said, names: found })
+    return said
+  })
+  return { text: replaced, unclear }
+}
+/** 여럿 가운데 하나를 고른 짧은 답인가. "1급이요", "컴활 1급" */
+export function pickName(answer: string, names: string[]): string | null {
+  const said = compact(answer).replace(/[.!~,]/g, '').replace(/(?:이에요|예요|이요|이야|입니다|으로|쪽|요|야|로|과목|시험)+$/, '')
+  const exact = names.find((n) => compact(n) === said || formsOf(n).filter((f) => names.every((o) => o === n || !formsOf(o).includes(f))).includes(said))
+  const found = exact ? [exact] : said.length >= 2 ? names.filter((n) => compact(n).includes(said)) : []
+  return found.length === 1 ? found[0]! : null
+}
+
+// ───────── 목표까지 갈 수 있는지 묻는 말 ─────────
+
+const PROGRESS = [
+  /(?:목표|점수|합격|\d\s*점|\d\s*급).{0,15}(?:달성|이룰|이루|도달|맞출|맞추|채울|가능|될|할\s*수|붙|딸\s*수|나올|넘)/,
+  /(?:(?:지금|현재|요즘|이)\s*(?:공부\s*|학습\s*)?(?:속도|페이스|추세)|(?:지금|이)(?:처럼|대로)).{0,25}(?:달성|될|되|끝|마치|마칠|가능|충분|괜찮|합격)/,
+  /(?:까지|전에|안에|제때|다|모두|전부)\s.{0,15}(?:끝낼|끝내|마칠|마치)/,
+]
+/** 지금 속도로 목표나 남은 분량을 마칠 수 있는지 묻는가. 방법을 묻는 말은 아니다. */
+export const asksProgress = (text: string) => /\?|까요?[\s.!~]*$|는지|가능(?:해|할|한)|수\s*있(?:어|나|니|을|는)/.test(text)
+  && !/어떻게|어떡|방법|뭐|무엇|뭘|언제|왜|몇/.test(text) && PROGRESS.some((p) => p.test(text))
+
 // ───────── 비중의 대상과 방향, 시험일 ─────────
 
 /** 비중을 바꿔 달라는 말 하나. 늘릴지 줄일지와 누구의 시간인지는 AI의 답이 아니라 이것을 따른다. */
@@ -347,9 +414,14 @@ export function readWishes(said: string, names: string[]): Wish[] {
 }
 
 /** 시험일이 바뀌었다는 말. 과목을 말하지 않았으면 name이 null이다. */
-export function readExamMove(said: string, names: string[]): { name: string | null } | null {
+export function readExamMove(words: string, names: string[]): { name: string | null } | null {
+  // "한국사능력검정시험 강의가 밀렸어"의 시험은 과목 이름이라 시험일 이야기가 아니다.
+  const exams = names.filter((n) => n.includes('시험'))
+  const named = exams.length ? new RegExp(String.raw`(?:${exams.map(plain).join('|')})(?=\s*(?:공부|강의|일정|문제|복습|계획|비중|시간|진도|과목|교재|책|시험))`, 'g') : null
+  const masked = named ? words.replace(named, (n) => n.replaceAll('시험', '＊＊')) : words
+  const said = words
   const moved = String.raw`(?:미뤄(?!지면)|미뤘|미루|밀렸|밀려|연기|늦춰|늦어|당겨(?!지면)|앞당|빨라(?!지면)|바뀌(?!면)|바뀐|변경|옮겨)`
-  const m = new RegExp(String.raw`시험(?!\s*(?:공부|준비|대비|직전|복습))[^.!?\n]{0,25}?${moved}`).exec(said)
+  const m = new RegExp(String.raw`시험(?!\s*(?:공부|준비|대비|직전|복습))[^.!?\n]{0,25}?${moved}`).exec(masked)
   const list = mentionsIn(said, names).filter((x) => x.name)
   if (m) return { name: list.filter((x) => x.from <= m.index).at(-1)?.name ?? (list.length === 1 ? list[0]!.name : null) }
   // "컴활이 2주 미뤄졌어"

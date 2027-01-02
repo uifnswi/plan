@@ -173,7 +173,8 @@ test('the forecast uses records only and separates the exam from the project end
   const row = forecast(data, today).find((r) => r.subjectId === ids.history)
   assert.deepEqual([row.until, row.basis], ['2027-04-09', 'exam'])
   assert.ok(row.expectedMinutes > 0 && row.neededMinutes > 0)
-  assert.equal(row.verdict, row.expectedMinutes >= row.neededMinutes ? 'enough' : 'short')
+  assert.equal(row.measured, false)
+  assert.ok(['short', 'unknown'].includes(row.verdict), 'guessed hours are never enough')
   const { text } = answerOf(data, today, { ops: [], check: true, fullPlan: false, cancel: false, notes: [], reply: '100% 합격해요', remember: '', question: '' })
   assert.doesNotMatch(text, /합격/)
 })
@@ -469,7 +470,7 @@ test('any new exam date keeps the work before it and the last reviews', () => {
     // 늦춰졌으면 직전 10일 안으로 따라가고, 사라지지 않는다.
     const end = value > END ? END : addDays(value, -1)
     if (value > '2027-02-13') for (const r of reviews) { const t = next.find((x) => x.id === r.id); assert.ok(t && t.date >= addDays(end, -9) && t.date <= end, `${value} ${t?.date}`) }
-    assert.match(change.notes.join(), /직전 10일|마지막 10일/)
+    assert.match(change.notes.join(), /(?:직전|마지막) (?:10|[1-9])일\(/)
     assert.ok(change.changes.every((c) => c.kind !== 'remove' || change.notes.some((n) => /계획에서 빠져요/.test(n))))
   }
 })

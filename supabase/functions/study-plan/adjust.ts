@@ -133,6 +133,13 @@ class Board {
     const exam = this.subject(subjectId).examDate
     return [this.data.project.endDate, ...(exam ? [addDays(exam, -1)] : [])].sort()[0]!
   }
+  /** 그날 이 과목에 쓸 수 있는 시간. 하루 한도와 고정 일정을 뺀 시각 안에서, 다른 과목에 잡아 둔 시간을 뺀다. */
+  room(date: string, subjectId: string) {
+    let [free, from] = [0, this.opens]
+    for (const [a, b] of [...this.events.get(date) ?? [], [1440, 1440] as [number, number]].sort((x, y) => x[0] - y[0])) { free += Math.max(0, a - from); from = Math.max(from, b) }
+    const others = this.on(date).filter((i) => i.subjectId !== subjectId).reduce((sum, i) => sum + i.plannedMinutes, 0)
+    return Math.max(0, Math.min(this.limit(date), free) - others)
+  }
   /** 바꿀 수 있는 앞으로의 일정 */
   movable(from: string, to: string) { return this.items.filter((i) => !i.off && !i.guarded && !i.pinned && i.date >= from && i.date <= to) }
   studyDays(from: string, to: string) { return until(from, to).filter((d) => this.limit(d) > 0) }
@@ -426,10 +433,10 @@ export function adjust(source: ChatData, today: string, ops: Op[], newId: () => 
         if (op.value && deadline >= today) {
           const last = { from: [addDays(deadline, -9), today].sort()[1]!, to: deadline }
           const reviews = board.items.filter((i) => !i.off && !i.base?.done && i.subjectId === s.id && !i.materialId && i.date >= last.from && i.date <= last.to)
-          const when = String(op.value) > data.project.endDate ? '프로젝트 마지막' : '새 시험일 직전'
+          const when = `${String(op.value) > data.project.endDate ? '프로젝트 마지막' : '새 시험일 직전'} ${until(last.from, last.to).length}일(${span(last.from, last.to)})`
           notes.push(reviews.length
-            ? `${when} 10일(${span(last.from, last.to)})에 복습과 실전 연습 ${reviews.length}개(${hours(reviews.reduce((sum, i) => sum + i.plannedMinutes, 0))})가 있어요.`
-            : `${when} 10일(${span(last.from, last.to)})에 잡힌 복습이 없어요. "${s.name} 시험 직전 복습을 늘려 줘"라고 하면 넣을 자리를 찾아요.`)
+            ? `${when}에 복습과 실전 연습 ${reviews.length}개(${hours(reviews.reduce((sum, i) => sum + i.plannedMinutes, 0))})가 있어요.`
+            : `${when}에 잡힌 복습이 없어요. "${s.name} 시험 직전 복습을 늘려 줘"라고 하면 넣을 자리를 찾아요.`)
         }
         if (op.value && String(op.value) > data.project.endDate) notes.push(`시험일(${dayName(String(op.value))})이 프로젝트의 마지막 날(${dayName(data.project.endDate)})보다 늦어요. 프로젝트가 끝난 뒤에도 시험일까지 이어서 공부하면 돼요.`)
       } else if (op.field === 'minimumFrequency') fillFrequency(board, s, notes)
@@ -703,22 +710,33 @@ export interface Forecast {
   plannedMinutes: number
   /** 최근 4주의 공부하는 날 하루 평균. 기록이 적으면 null */
   dailyMinutes: number | null
-  /** 지금 속도로 그날까지 공부할 시간. 판단할 수 없으면 null */
+  /** 그날까지 이 과목에 쓸 수 있는 시간. 하루 한도, 쉬는 날, 고정 일정, 다른 과목의 일정을 뺐다. */
+  availableMinutes: number
+  /** 지금 속도로 그날까지 공부할 시간. 쓸 수 있는 시간을 넘지 않는다. 판단할 수 없으면 null */
   expectedMinutes: number | null
+  /** 판단하지 못한 까닭. records: 공부 기록, amount: 자료의 남은 분량, pace: 한 단위에 걸리는 시간 */
+  missing: ('records' | 'amount' | 'pace')[]
   verdict: 'enough' | 'short' | 'unknown' | 'passed'
 }
 
-/** 기록으로 계산만 한다. 점수나 합격은 말하지 않는다. */
+/**
+ * 기록으로 계산만 한다. 점수나 합격은 말하지 않는다.
+ * 어림한 시간이나 모르는 분량이 섞여 있으면 "끝낼 수 있다"고 하지 않는다. 잰 것만으로도 모자랄 때만 모자란다고 한다.
+ */
 export function forecast(data: ChatData, today: string): Forecast[] {
   const plan = data as unknown as PlanData
+  const board = new Board(data, today)
   const since = [addDays(today, -28), ...data.tasks.filter((t) => t.studiedSeconds + t.loggedSeconds > 0).map((t) => t.doneOn ?? t.date).sort().slice(0, 1)].sort().at(-1)!
   const past = until(since, addDays(today, -1)).filter((d) => !isRest(plan, d)).length
   return open(plan).map((s) => {
     const last = s.examDate ? addDays(s.examDate, -1) : data.project.endDate
     const mine = data.tasks.filter((t) => t.subjectId === s.id)
-    const amounts = data.materials.filter((m) => m.subjectId === s.id).flatMap((m) => {
+    const materials = data.materials.filter((m) => m.subjectId === s.id)
+    let unknownAmount = !materials.length
+    const amounts = materials.flatMap((m) => {
       // 잡아 둔 일정도 아직 하지 않은 공부라 남은 분량에 넣는다.
       const stock = stockOf({ ...plan, tasks: plan.tasks.filter((t) => t.done) }, m, today, 120)
+      if (!stock.empty() && stock.left() === null) unknownAmount = true
       const known = pace(plan, m)
       const need = stock.need(known ?? fallbackPace(m))
       return need ? [{ text: `${clip(m.title, 60)} ${stock.left()}`, need, measured: known !== null || (byItem(m) && m.sections.every((x) => x.durationSeconds)) }] : []
@@ -728,12 +746,16 @@ export function forecast(data: ChatData, today: string): Forecast[] {
     const studied = recent.reduce((sum, t) => sum + (t.studiedSeconds + t.loggedSeconds) / 60, 0)
     const enoughRecords = new Set(recent.map((t) => t.doneOn ?? t.date)).size >= 3 && past >= 3
     const dailyMinutes = enoughRecords ? Math.round(studied / past) : null
-    const days = until(today, last).filter((d) => !isRest(plan, d)).length
-    const expectedMinutes = dailyMinutes === null ? null : Math.round((studied / past) * days)
+    const days = until(today, last).filter((d) => !isRest(plan, d))
+    const availableMinutes = days.reduce((sum, d) => sum + board.room(d, s.id), 0)
+    const expectedMinutes = dailyMinutes === null ? null : Math.min(availableMinutes, Math.round((studied / past) * days.length))
+    const sure = Math.round(amounts.filter((a) => a.measured).reduce((sum, a) => sum + a.need, 0))
+    const finished = !amounts.length && !unknownAmount
+    const missing: Forecast['missing'] = [...(expectedMinutes === null && !finished ? ['records' as const] : []), ...(unknownAmount ? ['amount' as const] : []), ...(amounts.some((a) => !a.measured) ? ['pace' as const] : [])]
     return {
       subjectId: s.id, until: last, basis: s.examDate ? 'exam' : 'project', left: amounts.map((a) => a.text).join(', '), neededMinutes, measured: amounts.every((a) => a.measured),
-      plannedMinutes: mine.filter((t) => !t.done && t.date >= today && t.date <= last).reduce((sum, t) => sum + t.plannedMinutes, 0), dailyMinutes, expectedMinutes,
-      verdict: last < today ? 'passed' : !amounts.length || expectedMinutes === null ? 'unknown' : expectedMinutes >= neededMinutes ? 'enough' : 'short',
+      plannedMinutes: mine.filter((t) => !t.done && t.date >= today && t.date <= last).reduce((sum, t) => sum + t.plannedMinutes, 0), dailyMinutes, availableMinutes, expectedMinutes, missing,
+      verdict: last < today ? 'passed' : expectedMinutes !== null && expectedMinutes < sure ? 'short' : missing.length ? 'unknown' : 'enough',
     }
   })
 }

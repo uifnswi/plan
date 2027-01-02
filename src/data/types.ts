@@ -438,6 +438,8 @@ export interface AiForecast {
   basis: 'exam' | 'project'
   neededMinutes: number
   measured: boolean
+  /** 이 값을 계산하기 전에 저장한 대화에는 없다. */
+  availableMinutes?: number
   expectedMinutes: number | null
   verdict: 'enough' | 'short' | 'unknown' | 'passed'
 }
