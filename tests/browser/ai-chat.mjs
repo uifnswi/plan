@@ -227,7 +227,7 @@ async function check(width) {
   assert.equal(await button('승인하고 반영하기').count(), 0)
 
   await ask('지금 속도로 될까?', { text: '토익은 지금 속도라면 모자라요.', detail: { kind: 'forecast', rows: [
-    { subjectId: 'toeic', until: day(40), basis: 'project', left: '', neededMinutes: 3000, measured: true, plannedMinutes: 0, dailyMinutes: 40, expectedMinutes: 1500, verdict: 'short' },
+    { subjectId: 'toeic', until: day(40), basis: 'project', left: '', neededMinutes: 3000, measured: true, plannedMinutes: 0, dailyMinutes: 40, availableMinutes: 4800, expectedMinutes: 1500, missing: [], verdict: 'short' },
     { subjectId: 'history', until: day(19), basis: 'exam', left: '', neededMinutes: 0, measured: false, plannedMinutes: 0, dailyMinutes: null, expectedMinutes: null, verdict: 'unknown' }] } })
   await page.getByText('합격이나 점수를 보장하지 않아요.').waitFor()
   await shot('forecast')

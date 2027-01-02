@@ -166,7 +166,7 @@ function Forecasts({ rows }: { rows: AiForecast[] }) {
                 <p><b className="font-semibold">{s?.name ?? '지운 과목'}</b> {verdicts[r.verdict]}</p>
                 {r.verdict !== 'passed' && (
                   <p className="text-caption text-muted">
-                    {shortDate(r.until)} {dateParts(r.until).weekday.slice(0, 1)}({r.basis === 'exam' ? '시험 전날' : '프로젝트 마지막 날'})까지 {r.neededMinutes ? `필요한 시간 약 ${duration(r.neededMinutes)}` : '남은 분량을 알 수 없음'}{r.expectedMinutes !== null && `, 지금 속도로 공부할 시간 약 ${duration(r.expectedMinutes)}`}{!r.measured && r.neededMinutes > 0 && ' (걸리는 시간은 어림한 값)'}
+                    {shortDate(r.until)} {dateParts(r.until).weekday.slice(0, 1)}({r.basis === 'exam' ? '시험 전날' : '프로젝트 마지막 날'})까지 {r.neededMinutes ? `필요한 시간 약 ${duration(r.neededMinutes)}` : r.verdict === 'enough' ? '남은 분량 없음' : '남은 분량을 알 수 없음'}{r.expectedMinutes !== null && `, 지금 속도로 공부할 시간 약 ${duration(r.expectedMinutes)}`}{r.availableMinutes !== undefined && `, 쓸 수 있는 시간 약 ${duration(r.availableMinutes)}`}{!r.measured && r.neededMinutes > 0 && ' (걸리는 시간은 어림한 값)'}
                   </p>
                 )}
               </div>

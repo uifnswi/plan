@@ -2,13 +2,15 @@
 import { isDate, isTime, weeklyGoal } from '../_shared/planEntries.ts'
 import { adjust, checkAdjustment, forecast, isEmpty, type Adjustment, type ChatData, type ChatTask, type Forecast, type GoalField, type Op } from './adjust.ts'
 import { addDays, clip, hours, isRest, open, stockOf, weekday, weekOf, type PlanData, type PlanMaterial, type PlanSubject } from './plan.ts'
-import { daysOf, josa, readDates, readMinutes, readExamMove, readPercents, readShifts, readWishes, relativeTime, plain, shifted, usualPercent, type DateContext, type Period, type Wish } from './words.ts'
+import { asksProgress, daysOf, josa, pickName, readDates, readMinutes, readExamMove, readPercents, readShifts, readWishes, relativeTime, plain, resolveNames, shifted, usualPercent, type DateContext, type Period, type Unclear, type Wish } from './words.ts'
 import type { Prompt } from './workersAi.ts'
 
 export const MAX_TEXT = 500
 /** 그대로 보내는 최근 말의 수. 그 전의 대화는 memory의 짧은 문장으로만 전한다. */
 export const RECENT = 6
 const TASKS = 50
+/** 여러 과목에 맞는 말을 되묻는 글의 시작. 다음 답이 그 대답인지 이것으로 안다. */
+const WHICH = '어느 과목을 말하는지 확인할게요.'
 
 /** 개인정보와 키처럼 보이는 글을 가린다. 저장하기 전과 AI에게 보내기 전에 모두 쓴다. */
 export const redact = (text: string) => text
@@ -34,6 +36,8 @@ export interface ChatBrief {
   minutes: number[]
   /** 바로 앞에서 새 시험일을 물어본 과목. 날짜만 답해도 그 과목의 시험일로 읽는다. */
   askedExam: PlanSubject | null
+  /** 여러 과목에 맞아 어느 과목인지 알 수 없는 말. request의 나머지 줄임말은 등록된 이름으로 바꿔 두었다. */
+  unclear: Unclear[]
 }
 
 /** 승인하지 않은 변경안은 마지막 하나뿐이다. */
@@ -74,9 +78,17 @@ function examAsked(history: Turn[], subjects: PlanSubject[]): PlanSubject | null
 }
 
 /** AI에게 보낼 글. 계정 정보, 내부 ID, 일정 제목, 고정 일정의 제목과 시각은 넣지 않는다. */
-export function buildChatBrief(data: ChatData, today: string, request: string, history: Turn[], memory: string[]): ChatBrief {
+export function buildChatBrief(data: ChatData, today: string, said: string, turns: Turn[], memory: string[]): ChatBrief {
   const plan = data as unknown as PlanData
   const subjects = new Map(open(plan).slice(0, 30).map((s, i) => [`S${i + 1}`, s]))
+  const names = [...subjects.values()].map((s) => s.name)
+  const named = (text: string, chosen?: string) => resolveNames(text, names, data.materials.map((m) => m.title), chosen)
+  const history = turns.map((h) => (h.role === 'user' ? { ...h, text: named(h.text).text } : h))
+  // 어느 과목인지 물은 뒤 이름만 답했으면 앞의 요청을 그 과목으로 다시 읽는다.
+  const before = turns.at(-2)
+  const choices = turns.at(-1)?.text.startsWith(WHICH) && before?.role === 'user' && (before.day ?? today) === today ? named(before.text).unclear[0] : undefined
+  const chosen = choices && pickName(said, choices.names)
+  const { text: request, unclear } = chosen ? named(before!.text, chosen) : named(said)
   const refOf = new Map([...subjects].map(([ref, s]) => [s.id, ref]))
   const materials = new Map(data.materials.filter((m) => refOf.has(m.subjectId)).slice(0, 60).map((m, i) => [`M${i + 1}`, m]))
   const materialRef = new Map([...materials].map(([ref, m]) => [m.id, ref]))
@@ -110,9 +122,9 @@ export function buildChatBrief(data: ChatData, today: string, request: string, h
     tasks: [...tasks].map(([ref, t]) => [ref, t.date, t.startTime, `${t.plannedMinutes}분`, refOf.get(t.subjectId), t.materialId && materialRef.get(t.materialId), t.materialId && clip(t.scope, 60), (t.locked || t.recorded || t.studiedSeconds > 0) && '보호됨'].filter(Boolean).join(' ')),
     memory,
     history: history.slice(-RECENT).map((h) => ({ who: h.role === 'user' ? '사용자' : '도우미', text: clip(h.text, 300), ...(h.label ? { proposal: clip(h.label, 200), state: ({ pending: '승인 전', applied: '승인해서 반영함', undone: '되돌림' } as Record<string, string>)[h.status ?? ''] ?? '반영하지 않음' } : {}) })),
-    request: clip(request, MAX_TEXT),
+    request: clip(request, MAX_TEXT + 100),
   }))
-  return { text, request, subjects, materials, tasks, dates, pending, askedExam: examAsked(history, [...subjects.values()]), minutes: history.flatMap((h) => [...(h.role === 'user' ? readMinutes(h.text) : []), ...(h.ops ?? []).flatMap((o) => (o.op === 'limit' ? [o.minutes] : []))]) }
+  return { text, request, subjects, materials, tasks, dates, pending, askedExam: examAsked(history, [...subjects.values()]), unclear, minutes: history.flatMap((h) => [...(h.role === 'user' ? readMinutes(h.text) : []), ...(h.ops ?? []).flatMap((o) => (o.op === 'limit' ? [o.minutes] : []))]) }
 }
 
 const OPS = ['limit', 'rest', 'open', 'overdue', 'move', 'weight', 'focus', 'exam', 'goal', 'cancel', 'check', 'full_plan'] as const
@@ -187,7 +199,7 @@ export interface Understood {
 }
 
 /** AI를 부르지 않아도 알 수 있는 취소 요청. 과목, 날짜, 시험을 함께 말했으면 AI가 읽는다. */
-export const isCancel = (text: string, data: ChatData, today: string) => text.length <= 40
+export const isCancel = (said: string, data: ChatData, today: string, { text, unclear } = resolveNames(said, data.subjects.filter((s) => !s.archivedAt).map((s) => s.name))) => said.length <= 40 && !unclear.length
   && /(?:계획|변경|일정|바꾼|바꿨|거|것|요청)\S*\s*(?:다시\s*|전부\s*|모두\s*|다\s*)?(?:취소(?!\s*(?:됐|되|하지|말))|되돌(?:려|리(?!지))|원래대로|없던\s*일)/.test(text)
   && !/시험|약속|말고|대신|그리고|하고/.test(text) && !data.subjects.some((s) => text.includes(s.name)) && !readDates(text, { today, end: data.project.endDate, exams: [] }).length
 
@@ -255,6 +267,9 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   const number = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : null)
   const subjectOf = (row: Record<string, unknown>) => brief.subjects.get(String(row.ref)) ?? [...brief.subjects.values()].find((x) => x.id === brief.materials.get(String(row.ref))?.subjectId)
 
+  /** 과목 이름을 뺀 말. "컴활 1급"의 1급은 목표를 바꾸라는 말이 아니다. */
+  const bare = subjects.map((s) => s.name).sort((a, b) => b.length - a.length).reduce((t, n) => t.split(n).join(' '), request)
+
   const own = [...brief.dates.values()].filter((d) => d.own && !d.not)
   const refOf = (subject: PlanSubject) => [...brief.subjects].find(([, s]) => s === subject)![0]
 
@@ -265,6 +280,8 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   const asking = /\?|까요?\s*$|뭐|무엇|어떻|어떤/.test(request)
   const moved = readExamMove(request, subjects.map((s) => s.name))
   const movedSubject = moved?.name ? subjects.find((s) => s.name === moved.name)! : null
+  // 목표까지 갈 수 있는지는 AI의 글로 답하지 않고 서버가 계산한다.
+  if (!moved && !wishes.some((w) => !w.not) && asksProgress(request) && rows.every((r) => r.op === 'check')) { rows = [{ op: 'check' }]; Object.assign(result, { question: '', reply: '' }) }
   if (moved && !rows.some((r) => r.op === 'exam')) {
     if (rows.length || wishes.some((w) => !w.not)) { if (movedSubject) result.notes.push(examLeft(movedSubject.name)) }
     else if (!(result.reply && asking)) { rows = [{ op: 'exam', ...(movedSubject ? { ref: refOf(movedSubject) } : {}) }]; result.question = '' }
@@ -459,7 +476,8 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
         const more = said === null && /더|덜/.test(words) && old && Math.sign(old.percent) === sign ? Math.abs(old.percent) + (/조금|살짝|약간/.test(words) ? 10 : 20) : null
         const percent = Math.min(less ? 90 : 200, Math.max(5, said ?? more ?? usualPercent(words)))
         // 과목 이름은 단원이 아니다.
-        const topic = subject.name.includes(say(row.topic, 30)) ? '' : say(row.topic, 30)
+        const unit = say(row.topic, 30)
+        const topic = subject.name.includes(unit) || resolveNames(unit, [subject.name]).text === subject.name ? '' : unit
         const review = !less && /복습|실전|모의고사|기출/.test(words)
         const op: Op = { op: 'weight', ...target, ...(topic && !others ? { topic } : {}), percent: percent * sign, ...(said === null ? { assumed: true } : {}), ...(others ? { others } : {}), ...(review ? { review } : {}), ...days }
         if (p) timed.add(op)
@@ -501,7 +519,7 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
         if (!Object.hasOwn(EVIDENCE, field) || !words) { ask(`${subject.name}의 무엇을 어떻게 바꿀지 알려 주세요.`); break }
         // 말하지 않은 설정과, 며칠 동안만의 방식은 저장하지 않는다.
         const brief_ = field === 'note' && own.some((d) => !d.open) && !/앞으로|계속|항상/.test(request)
-        if (brief_ || !(EVIDENCE[field].test(request) || (words.length > 1 && request.includes(words)))) { if (rows.length === 1) ask(`${subject.name}의 무엇을 어떻게 바꿀지 알려 주세요.`); break }
+        if (brief_ || !(EVIDENCE[field].test(bare) || (words.length > 1 && bare.includes(words)))) { if (rows.length === 1) ask(`${subject.name}의 무엇을 어떻게 바꿀지 알려 주세요.`); break }
         const priority = ({ 높음: 1, 보통: 2, 낮음: 3 } as Record<string, number>)[words]
         if (field === 'priority' && !priority) { ask(`${subject.name}의 우선순위를 높음, 보통, 낮음 가운데 무엇으로 할까요?`); break }
         if (field === 'minimumFrequency' && !weeklyGoal(words)) { ask(`${josa(subject.name, '을')} 일주일에 며칠 공부할까요? 예: 주 4회, 매일`); break }
@@ -558,6 +576,10 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
     return without(op, new Set(narrower.flat()))
   })
 
+  // 여러 과목에 맞는 말이면 AI가 하나를 골랐어도 쓰지 않고 묻는다.
+  const [which] = brief.unclear
+  if (which && (moved || wishes.some((w) => !w.not) || rows.some((r) => ['weight', 'focus', 'exam', 'goal', 'move'].includes(String(r.op))))) result.question = `${WHICH} "${which.words}"에 맞는 과목이 ${josa(which.names.join(', '), '이에요')}. 어느 과목인가요?`
+
   // 하나라도 정할 수 없으면 일부만 적용하지 않고 먼저 묻는다.
   if (!result.question && !result.ops.length && !result.check && !result.fullPlan && !result.cancel && !result.reply) ask(UNREAD)
   if (result.question) { Object.assign(result, { ops: [], check: false, fullPlan: false, cancel: false, notes: [] }); return result }
@@ -598,13 +620,20 @@ export const grounded = (reply: string, source: string) => {
 /** 내용 없는 격려와 공감을 뺀다. 그런 문장뿐이면 그대로 둔다. */
 export const withoutCheer = (reply: string) => reply.split(/(?<=[.!?。])\s+|\n+/).filter((line) => !/화이팅|파이팅|응원|힘내|힘내세요|잘하고 (?:있|계)|멋져|멋진|훌륭|대단|좋은 (?:전략|생각|선택|자세|습관)|군요[.!]?$|할 수 있을 거예요/.test(line)).join(' ').trim() || reply
 
+/** 목표나 분량을 마칠 수 있는지 판단하는 문장. 서버가 계산하지 않은 판단이라 답에 쓰지 않는다. */
+const JUDGES = /(?:목표|합격|시험|계획|분량|진도|속도).{0,25}(?:달성|이룰|끝낼|마칠|가능|충분|부족|모자|어려|어렵|힘들|무리|빠듯|여유)|(?:달성|합격)(?:할|이|은)?\s*(?:수|가능)/
+
 /** 결과를 말하는 글은 모두 서버가 계산한 값으로 쓴다. 일정을 바꾸는 답에는 AI의 글을 쓰지 않고, 단순한 질문의 답에만 쓴다. source는 AI에게 보낸 글이다. */
 export function answerOf(data: ChatData, today: string, said: Understood, source = ''): Answer | 'rejected' {
   if (said.question) return { text: said.question, detail: { kind: 'question' } }
   if (said.ops.length) return answerChange(data, today, said.ops, said.notes)
   if (said.fullPlan) return { text: '전체 계획은 시작하는 날과 하루 공부 시간을 정하고 만들어요. 아래 버튼을 누르면 미리 보고 승인할 수 있어요.', detail: { kind: 'full_plan' } }
   if (said.check) return answerForecast(data, today)
-  const reply = withoutCheer(grounded(said.reply, source)) || '지금 적힌 계획과 기록만으로는 정확히 답하기 어려워요. 목표까지의 속도는 "지금 속도로 목표를 달성할 수 있을까?"라고 물으면 계산해 드려요.'
+  const lines = grounded(said.reply, source).split(/(?<=[.!?。])\s+/)
+  const facts = lines.filter((line) => !JUDGES.test(line))
+  // 판단을 빼고 남은 것이 없거나 되묻는 말뿐이면 계산한 결과로 답한다.
+  if (facts.length < lines.length && facts.every((line) => /\?$/.test(line))) return answerForecast(data, today)
+  const reply = withoutCheer(facts.join(' ')) || '지금 적힌 계획과 기록만으로는 정확히 답하기 어려워요. 목표까지의 속도는 "지금 속도로 목표를 달성할 수 있을까?"라고 물으면 계산해 드려요.'
   return { text: reply + (claims.test(reply) ? ' (일정은 아직 바뀌지 않았어요.)' : ''), detail: { kind: 'advice' } }
 }
 
@@ -635,11 +664,18 @@ function answerForecast(data: ChatData, today: string): Answer {
   const rows = forecast(data, today)
   const name = (id: string) => data.subjects.find((s) => s.id === id)!.name
   const list = (verdict: Forecast['verdict']) => rows.filter((r) => r.verdict === verdict)
+  const names = (list: Forecast[]) => josa(list.map((r) => name(r.subjectId)).join(', '), '은')
+  const unknown = list('unknown')
+  const why = (r: Forecast) => [r.missing.includes('records') && '공부 속도', r.missing.includes('amount') && '자료의 남은 분량', r.missing.includes('pace') && '분량마다 걸리는 시간'].filter(Boolean).join(', ')
+  const finished = list('enough').filter((r) => !r.neededMinutes)
+  const enough = list('enough').filter((r) => r.neededMinutes)
   const text = !rows.length ? '아직 과목이 없어 계산할 수 없어요.' : [
-    list('short').map((r) => `${josa(name(r.subjectId), '은')} 지금 속도라면 ${dayName(r.until)}까지 약 ${hours(r.neededMinutes - r.expectedMinutes!)}이 모자라요.`).join(' '),
-    list('enough').length && `${josa(list('enough').map((r) => name(r.subjectId)).join(', '), '은')} 지금 속도로도 남은 분량을 끝낼 수 있어요.`,
-    list('unknown').length && `${josa(list('unknown').map((r) => name(r.subjectId)).join(', '), '은')} 공부 기록이나 자료의 분량이 적어 아직 판단할 수 없어요.`,
-    list('passed').length && `${josa(list('passed').map((r) => name(r.subjectId)).join(', '), '은')} 시험일이 지났어요.`,
+    ...list('short').map((r) => `${josa(name(r.subjectId), '은')} ${dayName(r.until)}까지 약 ${hours(r.neededMinutes)}이 필요한데 ${r.expectedMinutes === r.availableMinutes ? '쓸 수 있는 시간이' : '지금 속도로 공부할 시간이'} 약 ${hours(r.expectedMinutes!)}이라 ${hours(r.neededMinutes - r.expectedMinutes!)}쯤 모자라요.`),
+    enough.length && `${names(enough)} 지금 속도로도 자료의 남은 분량을 끝낼 수 있어요.`,
+    finished.length && `${names(finished)} 자료에 남은 분량이 없어요.`,
+    ...[...new Set(unknown.map(why))].map((w) => `${names(unknown.filter((r) => why(r) === w))} ${josa(w, '을')} 알 데이터가 부족해, 달성할 수 있는지 아직 판단할 수 없어요.`),
+    list('passed').length && `${names(list('passed'))} 시험일이 지났어요.`,
+    (enough.length || finished.length || list('short').length) && '남은 분량과 공부 시간만 계산한 것이라 점수나 급수는 알 수 없어요.',
   ].filter(Boolean).join(' ')
   return { text, detail: { kind: 'forecast', rows } }
 }
