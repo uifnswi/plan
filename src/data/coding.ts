@@ -142,7 +142,7 @@ export function weekKinds(assigned: Record<ProblemKind, number>, count: number):
 
 export interface ProblemSlot { date: string; startTime: string }
 export interface SlotSource {
-  project: Pick<Project, 'startDate' | 'endDate' | 'availableMinutes'>
+  project: Pick<Project, 'startDate' | 'endDate' | 'availableMinutes' | 'dayLimits'>
   settings: Pick<Settings, 'restWeekdays' | 'restDates'>
   subjects: Pick<Subject, 'id' | 'examDate' | 'archivedAt'>[]
   tasks: StudyTask[]
@@ -166,7 +166,7 @@ export function findSlots(source: SlotSource, { subjectId, from, days, perDay, s
       ...tasks.map((t) => [toMinutes(t.startTime), toMinutes(t.startTime) + t.plannedMinutes] as const),
       ...source.fixedEvents.filter((e) => e.date === date).map((e) => [toMinutes(e.startTime), toMinutes(e.endTime)] as const),
     ].sort((a, b) => a[0] - b[0])
-    const room = source.project.availableMinutes?.[weekdayOf(date)] ?? 1440
+    const room = Math.min(source.project.availableMinutes?.[weekdayOf(date)] ?? 1440, source.project.dayLimits?.[date] ?? 1440)
     let planned = tasks.reduce((sum, t) => sum + t.plannedMinutes, 0)
     let at = toMinutes(startTime)
     for (let n = assigned.get(date) ?? 0; n < perDay; n++) {

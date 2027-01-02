@@ -92,5 +92,16 @@ Edge Function `study-plan`은 로그인한 사용자의 `POST`만 받습니다. 
 | `status` | 없음 | `reason`, `used`(오늘 쓴 비율 0~1) |
 | `create` | `projectId`, `today`, `from`, `dailyMinutes`, `startTime` | `reason`, `used`, `plan`(미리보기) |
 | `save` | `create`와 같은 값, `entries` | `reason` |
+| `chat` | `projectId`, `text`(500자), `chatId`(새 대화면 `null`) | `reason`, `used`, `chatId` |
+| `recalculate` | `messageId`, 비중의 비율을 바꿀 때만 `index`(변경안 `ops`의 순서)와 `percent`(5~200, 줄이기는 90까지) | `reason` |
 
-`create`는 일정을 저장하지 않습니다. `save`는 모두 더하거나 하나도 더하지 않습니다. `reason`의 종류는 `src/data/types.ts`의 `AiPlanReason`에 있습니다.
+`chat`과 `recalculate`의 오늘은 서버가 한국 시간으로 정합니다.
+
+`create`와 `chat`은 일정을 바꾸지 않습니다. `chat`의 답과 변경안은 `ai_chat_messages`에서 읽습니다. `recalculate`는 승인 전의 변경안을 지금 일정으로 다시 계산하며 AI를 부르지 않습니다. `save`는 모두 더하거나 하나도 더하지 않습니다. `reason`의 종류는 `src/data/types.ts`의 `AiPlanReason`에 있습니다.
+
+변경안은 RPC로 처리합니다. 모두 본인의 것만 다룹니다.
+
+- `apply_plan_change(message_id, today)`는 변경안을 한 트랜잭션으로 적용하고 기록 ID를 반환합니다. 미리 본 뒤에 무엇이든 바뀌었거나 날짜가 다르면 `preview again`, 보호 대상이면 `Protected`, 기간·휴식일·충돌·한도에 어긋나면 `conflicts` 오류로 모두 되돌립니다.
+- `undo_plan_change(revision_id)`는 승인한 변경을 되돌립니다. 그 뒤에 공부했거나 고친 것이 있으면 `changed after approval` 오류입니다.
+- `dismiss_plan_change(message_id)`는 변경안을 취소합니다.
+- `save_chat_turn`, `replace_chat_change`는 서비스 역할만 실행할 수 있습니다. 사용자는 `ai_chats`를 읽고 지울 수 있고 `ai_chat_messages`는 읽기만 합니다.

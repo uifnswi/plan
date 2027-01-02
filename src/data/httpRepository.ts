@@ -104,6 +104,14 @@ export const httpRepository: PlannerRepository = {
   getAiPlanStatus: () => request('/ai/plan-status'),
   createAiPlan: (p, input) => send('POST', `/projects/${id(p)}/ai-plans`, input),
   saveAiPlan: (p, input, entries) => send('POST', `/projects/${id(p)}/ai-plans/approval`, { ...input, entries }),
+  listChats: (p) => request(`/projects/${id(p)}/ai-chats`),
+  listChatMessages: (c) => request(`/ai-chats/${id(c)}/messages`),
+  deleteChat: (c) => send('DELETE', `/ai-chats/${id(c)}`),
+  sendChat: (p, input) => send('POST', `/projects/${id(p)}/ai-chats/messages`, input),
+  applyPlanChange: (m, today) => send('POST', `/ai-changes/${id(m)}/approval`, { today }),
+  dismissPlanChange: (m) => send('DELETE', `/ai-changes/${id(m)}`),
+  recalculatePlanChange: (m, weight) => send('POST', `/ai-changes/${id(m)}/recalculation`, weight ?? {}),
+  undoPlanChange: (h) => send('POST', `/proposals/history/${id(h)}/undo`),
 }
 
 export const httpAuthRepository: AuthRepository = {

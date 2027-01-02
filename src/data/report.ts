@@ -88,7 +88,7 @@ export function buildReport({ period, today, tasks, subjects, project, isRest, s
   const slot = (t: StudyTask) => ({ id: t.id, subjectId: t.subjectId, date: t.date, startTime: t.startTime, plannedMinutes: t.plannedMinutes, done: t.done })
   const plans = [
     ...tasks.map(slot),
-    ...moves.flatMap((m) => { const t = byId.get(m.id); return t ? [{ ...slot(t), date: m.date, startTime: m.time, done: false }] : [] }),
+    ...moves.flatMap((m) => { const t = byId.get(m.id); return t ? [{ ...slot(t), date: m.date, startTime: m.time, plannedMinutes: m.minutes ?? t.plannedMinutes, done: false }] : [] }),
   ].filter((p) => p.done || !archivedIn(p.subjectId, p.date))
 
   interface Part { subjectId?: string; minutes?: readonly [number, number] }

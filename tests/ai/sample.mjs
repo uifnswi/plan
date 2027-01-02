@@ -80,3 +80,21 @@ export function quality(data, plan) {
     droppedLines: plan.dropped,
   }
 }
+
+/** 대화로 고칠 예시. 위의 예시에 앞으로 2주의 일정과 밀린 일정을 더한다. */
+export const chatSample = () => {
+  const data = sample()
+  let n = 200
+  const add = (subjectId, materialId, date, startTime, scope, plannedMinutes, rest = {}) => data.tasks.push({ ...task(subjectId, materialId, date, startTime, scope, plannedMinutes, false), id: uuid(n++), title: '일정', locked: false, recorded: false, ...rest })
+  data.tasks = data.tasks.map((t) => ({ ...t, id: uuid(n++), title: '일정', locked: false, recorded: t.done }))
+  const days = ['08', '09', '11', '12', '13', '14', '15', '16', '18', '19', '20', '21']
+  days.forEach((d, i) => {
+    if (i) add(ids.history, ids.book, `2027-01-${d}`, '09:00', `${207 + (i - 1) * 10}~${216 + (i - 1) * 10}쪽`, 60)
+    add(ids.toeic, ids.rc, `2027-01-${d}`, '10:40', `${159 + i * 10}~${168 + i * 10}쪽`, 90)
+    if (i % 2) add(ids.ncs, ids.workbook, `2027-01-${d}`, '19:00', `${64 + i * 5}~${73 + i * 5}쪽`, 60)
+  })
+  add(ids.computer, ids.course, '2027-01-04', '15:00', '5강', 50)
+  add(ids.computer, ids.course, '2027-01-05', '15:00', '6강', 50)
+  add(ids.computer, null, '2027-01-06', '15:00', '실습', 50, { studiedSeconds: 600, recorded: true })
+  return data
+}

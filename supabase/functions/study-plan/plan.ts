@@ -14,7 +14,7 @@ export interface PlanMaterial {
 }
 export interface PlanTask { subjectId: string; materialId: string | null; sectionId: string | null; date: string; startTime: string; scope: string; plannedMinutes: number; studiedSeconds: number; loggedSeconds: number; done: boolean; doneOn: string | null }
 export interface PlanData {
-  project: { id: string; startDate: string; endDate: string; status: string; availableMinutes: number[] | null; dailyProblemMinimum: number }
+  project: { id: string; startDate: string; endDate: string; status: string; availableMinutes: number[] | null; dailyProblemMinimum: number; dayLimits?: Record<string, number> }
   subjects: PlanSubject[]
   materials: PlanMaterial[]
   tasks: PlanTask[]
@@ -26,30 +26,31 @@ export interface PlanData {
 export interface PlanOptions { today: string; from: string; to: string; dailyMinutes: number; startTime: string }
 
 const DAY = 86_400_000
-const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10)
-const weekday = (day: string) => new Date(day).getUTCDay()
-const weekOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7))
-const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
-const toTime = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10)
+export const weekday = (day: string) => new Date(day).getUTCDay()
+export const weekOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7))
+export const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+export const toTime = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
 const min = (days: (string | null)[]) => days.filter((d): d is string => d !== null).sort()[0]!
-const up5 = (n: number) => Math.max(5, Math.ceil(n / 5) * 5)
-const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text)
+export const up5 = (n: number) => Math.max(5, Math.ceil(n / 5) * 5)
+export const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text)
 
 /** 한 번에 이어서 공부하는 가장 긴 시간 */
-const LONGEST = 120
-const SHORTEST = 20
+export const LONGEST = 120
+export const SHORTEST = 20
 const BREAK = 10
 /** AI에게 나눠 달라고 할 구간의 최대 개수. 긴 프로젝트는 여러 주를 한 구간으로 묶는다. */
 const PERIODS = 16
 
-const open = (data: PlanData) => data.subjects.filter((s) => !s.archivedAt)
+export const open = (data: PlanData) => data.subjects.filter((s) => !s.archivedAt)
 /** DB의 계획 가져오기와 같다. 보관한 과목의 미완료 일정은 빈 시간으로 본다. */
-const holding = (data: PlanData) => {
+export const holding = (data: PlanData) => {
   const subjects = new Map(data.subjects.map((s) => [s.id, s]))
   return data.tasks.filter((t) => subjects.has(t.subjectId) && (t.done || !subjects.get(t.subjectId)!.archivedAt))
 }
-const isRest = (data: PlanData, day: string) => data.settings.restWeekdays.includes(weekday(day)) || data.settings.restDates.includes(day)
-const limitOf = (data: PlanData, options: PlanOptions, day: string) => Math.min(options.dailyMinutes, data.project.availableMinutes?.[weekday(day)] ?? 1440)
+export const isRest = (data: PlanData, day: string) => data.settings.restWeekdays.includes(weekday(day)) || data.settings.restDates.includes(day)
+/** 날짜마다 따로 정한 한도가 요일의 한도보다 먼저다. */
+const limitOf = (data: PlanData, options: PlanOptions, day: string) => Math.min(options.dailyMinutes, data.project.dayLimits?.[day] ?? 1440, data.project.availableMinutes?.[weekday(day)] ?? 1440)
 
 /** 완료했거나 오늘 뒤의 일정에 이미 연결된 목차 항목 */
 function takenSections(data: PlanData, material: PlanMaterial, today: string) {
@@ -119,8 +120,8 @@ function buildDays(data: PlanData, options: PlanOptions) {
 
 // ───────── 자료의 남은 분량 ─────────
 
-interface Piece { minutes: number; scope: string; sectionId?: string; take(): void }
-interface Stock {
+export interface Piece { minutes: number; scope: string; sectionId?: string; take(): void }
+export interface Stock {
   /** 남은 분량을 모두 끝내는 데 걸리는 시간. 분량을 모르면 null */
   need(perUnit: number): number | null
   /** 목차 순서의 다음 조각. max에 들어가지 않으면 null */
@@ -129,16 +130,16 @@ interface Stock {
   empty(): boolean
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const pair = (range: string | undefined) => {
   const found = /(\d+)\s*[~\-–—∼～]\s*(\d+)/.exec(range ?? '')
   return found ? [Number(found[1]), Number(found[2])] as const : null
 }
 /** 영상이나 강의를 목차 항목 하나씩 공부하는 자료인가 */
-const byItem = (m: PlanMaterial) => m.sections.length > 0 && (m.total === 0 || m.sections.length === m.total || m.sections.some((s) => s.durationSeconds || s.videoId))
+export const byItem = (m: PlanMaterial) => m.sections.length > 0 && (m.total === 0 || m.sections.length === m.total || m.sections.some((s) => s.durationSeconds || s.videoId))
 const totalOf = (m: PlanMaterial) => (m.content?.type === 'file' && m.content.mimeType === 'application/pdf' && m.content.pages ? m.content.pages : m.total)
 
-function stockOf(data: PlanData, m: PlanMaterial, today: string, longest: number): Stock {
+export function stockOf(data: PlanData, m: PlanMaterial, today: string, longest: number): Stock {
   const { done, planned } = takenSections(data, m, today)
   if (byItem(m)) {
     const chunk = Math.max(5, Math.min(LONGEST, Math.floor(longest / 5) * 5))
@@ -175,13 +176,15 @@ function stockOf(data: PlanData, m: PlanMaterial, today: string, longest: number
       left: () => null, empty: () => false,
     }
   }
-  // 앞으로의 일정에 이미 넣은 곳까지는 다시 넣지 않는다.
-  const numbered = new RegExp(String.raw`(\d+)\s*${escaped(m.unit)}`, 'g')
-  const scheduled = m.kind === 'coding' ? [] : data.tasks.filter((t) => t.materialId === m.id && !t.done && t.date >= today).flatMap((t) => [...t.scope.matchAll(numbered)].map((x) => Number(x[1])))
-  let at = Math.max(m.completed, ...scheduled.filter((n) => n <= total)) + 1
+  // 앞으로의 일정에 이미 넣은 범위는 다시 넣지 않는다. "206쪽까지"는 처음부터 그곳까지로 읽는다.
+  const numbered = new RegExp(String.raw`(?:(\d+)\s*[~\-–—∼～]\s*)?(\d+)\s*${escaped(m.unit)}(까지)?`, 'g')
+  const scheduled = m.kind === 'coding' ? [] : data.tasks.filter((t) => t.materialId === m.id && !t.done && t.date >= today)
+    .flatMap((t) => [...t.scope.matchAll(numbered)].map((x) => ({ from: x[1] ? Number(x[1]) : x[3] ? 1 : Number(x[2]), to: Number(x[2]) }))).filter((x) => x.to <= total)
+  let at = m.completed + 1
   const ranges = m.sections.flatMap((s) => { const range = pair(s.range); return range ? [{ s, from: range[0], to: range[1] }] : [] })
-  const skip = () => { for (let hit; (hit = ranges.find((r) => done.has(r.s.id) && at >= r.from && at <= r.to));) at = hit.to + 1 }
-  const count = () => { let n = 0; for (let i = at; i <= total; i++) if (!ranges.some((r) => done.has(r.s.id) && i >= r.from && i <= r.to)) n++; return n }
+  const closed = [...ranges.filter((x) => done.has(x.s.id)), ...scheduled]
+  const skip = () => { for (let hit; (hit = closed.find((x) => at >= x.from && at <= x.to));) at = hit.to + 1 }
+  const count = () => { let n = 0; for (let i = at; i <= total; i++) if (!closed.some((x) => i >= x.from && i <= x.to)) n++; return n }
   skip()
   return {
     need: (perUnit) => count() * perUnit,
@@ -189,7 +192,7 @@ function stockOf(data: PlanData, m: PlanMaterial, today: string, longest: number
       if (at > total) return null
       const room = Math.floor(Math.min(max, LONGEST) / 5) * 5
       const inside = ranges.find((r) => at >= r.from && at <= r.to)
-      const nextDone = ranges.filter((r) => done.has(r.s.id) && r.from > at).map((r) => r.from - 1)
+      const nextDone = closed.filter((x) => x.from > at).map((x) => x.from - 1)
       // 한 일정이 두 단원에 걸치지 않게 한다.
       const end = Math.min(total, inside?.to ?? total, ...nextDone)
       const most = Math.floor(room / perUnit)
@@ -205,7 +208,7 @@ function stockOf(data: PlanData, m: PlanMaterial, today: string, longest: number
 }
 
 /** 끝낸 일정의 실제 공부 시간과 범위로 잰 한 단위의 시간. 믿을 만큼 모이지 않았으면 null */
-function pace(data: PlanData, m: PlanMaterial) {
+export function pace(data: PlanData, m: PlanMaterial) {
   if (byItem(m) || m.kind === 'coding') return null
   const pattern = new RegExp(String.raw`(\d+)\s*[~\-–—∼～]\s*(\d+)\s*${escaped(m.unit)}`)
   let units = 0
@@ -235,6 +238,9 @@ const lastDay = (s: PlanSubject, options: PlanOptions) => {
   const day = min([options.to, s.examDate && addDays(s.examDate, -1)])
   return day < options.from ? null : day
 }
+
+/** 시험이 계획의 마지막 날보다 늦다. 이때는 계획 안에서 준비를 모두 마칠 필요가 없다. */
+const examAfter = (s: PlanSubject, options: PlanOptions) => s.examDate !== null && addDays(s.examDate, -1) > options.to
 
 function periodsOf(options: PlanOptions): Period[] {
   const weeks: string[] = []
@@ -290,7 +296,7 @@ export function buildBrief(data: PlanData, options: PlanOptions): Brief {
     subjects.set(ref, s)
     const recent = data.tasks.filter((t) => t.subjectId === s.id && t.date >= since && t.date < options.today)
     return {
-      ref, name: clip(s.name, 80), goal: clip(s.goal, 200), level: clip(s.currentLevel, 200), examDate: s.examDate, lastStudyDay: lastDay(s, options),
+      ref, name: clip(s.name, 80), goal: clip(s.goal, 200), level: clip(s.currentLevel, 200), examDate: s.examDate, lastStudyDay: lastDay(s, options), ...(examAfter(s, options) ? { examAfterPlan: true } : {}),
       priority: ({ 1: '높음', 2: '보통', 3: '낮음' } as Record<number, string>)[s.priority], minDaysPerWeek: weeklyGoal(s.minimumFrequency),
       ...(s.note ? { request: clip(s.note, 400) } : {}),
       ...(s.id === problems.subjectId ? { dailyProblems: '하루 목표 문제는 이미 배치함' } : {}),
@@ -333,11 +339,11 @@ export const INSTRUCTIONS = [
   '- k가 "review"(복습) 또는 "practice"(실전 연습)이면 r은 S로 시작하는 과목입니다.',
   '- m은 그 구간 전체의 분, d는 한 주에 나눌 날 수(1~7)입니다. 구간마다 m의 합이 freeMinutes를 넘지 않게 합니다.',
   '- lastStudyDay가 지난 구간에는 그 과목을 넣지 않습니다. 시험이 가까운 과목과 우선순위가 높은 과목에 먼저 시간을 줍니다.',
-  '- 자료의 남은 분량을 lastStudyDay 전에 끝내고, 마지막 구간에는 복습과 실전 연습을 늘립니다.',
+  '- 자료의 남은 분량을 lastStudyDay 전에 끝내고, 마지막 구간에는 복습과 실전 연습을 늘립니다. examAfterPlan이 true인 과목은 시험이 계획 기간 뒤에 있으므로 기간 안에 다 끝내지 않아도 되고, 시험일까지 고르게 이어 간다고 봅니다.',
   '- minDaysPerWeek가 있으면 그 과목의 d를 그 이상으로 합니다.',
   '- last28Days의 완료 비율이 낮은 과목은 한 번의 분량을 줄이고 더 자주 나눕니다.',
   '- pace에는 minutesPerUnit과 neededMinutes가 모두 없는 자료마다 한 단위(쪽, 강 등)에 걸릴 분을 현재 실력에 맞춰 적습니다.',
-  '- reasons에는 과목마다 시간을 그렇게 나눈 까닭을 한 문장으로, summary에는 전체 방향을 두 문장 안으로 씁니다. 모두 쉬운 한국어 해요체로 쓰고 확인할 수 없는 사실이나 합격 보장은 쓰지 않습니다.',
+  '- reasons에는 과목마다 어떻게 공부하면 좋은지를 한 문장으로, summary에는 공부 방법의 방향을 두 문장 안으로 씁니다. 모두 쉬운 한국어 해요체로 씁니다. 숫자, 날짜, 다 끝낼 수 있는지는 서버가 계산해 따로 알리므로 쓰지 않습니다. 확인할 수 없는 사실이나 합격 보장도 쓰지 않습니다.',
   '- JSON 객체 하나만 답합니다.',
 ].join('\n')
 
@@ -399,8 +405,11 @@ export function readAnswer(content: unknown, brief: Brief): Answer | null {
 
 export interface PlanPreview {
   entries: PlanEntry[]
+  /** 서버가 계산한 결과를 쓴 글 */
   summary: string
   reasons: { subjectId: string; text: string }[]
+  /** AI가 쓴 공부 방법. 계산 결과처럼 보이는 문장은 뺀다. */
+  advice: string[]
   /** 기간 안에 넣지 못한 분량 */
   leftovers: { materialId: string; amount: string }[]
   /** 최소 학습 빈도를 채우지 못하는 주의 수 */
@@ -420,8 +429,10 @@ export interface PlanGoal {
   examDate: string | null
   /** 시험 전날 또는 계획의 마지막 날 */
   until: string
-  /** 끝내지 못한 분량에 더 필요한 시간. 0이면 모두 넣었다. */
+  /** 계획 안에 넣어야 하는데 넣지 못한 시간. 0이면 모두 넣었다. */
   shortMinutes: number
+  /** 시험이 계획보다 늦을 때, 계획이 끝난 뒤 시험 전날까지 이어서 할 시간. 시험이 계획 안이면 null */
+  laterMinutes: number | null
   /** 모두 끝내려면 공부하는 날마다 더 필요한 시간 */
   extraPerDay: number
   /** 시험 직전 기간에 넣은 복습과 실전 연습. 시험이 계획과 떨어져 있으면 null */
@@ -452,8 +463,12 @@ function heavyOf(data: PlanData, options: PlanOptions, entries: PlanEntry[]): Pl
   return plannedMinutes > actualMinutes * 1.5 ? { actualMinutes, plannedMinutes } : null
 }
 
+/** AI의 글에서 숫자나 계산 결과를 말하는 문장을 뺀다. 그런 내용은 서버가 계산한 값으로만 쓴다. */
+export const methodOnly = (text: string) => text.split(/(?<=[.!?。])\s+|\n+/).map((x) => x.trim())
+  .filter((x) => x && !/\d|모두|전부|완료|완성|완주|끝[내낼낸냈나난날났]|마[치칠친쳐쳤]|마무리|충분|부족|보장|합격할|달성|종료일|까지/.test(x)).join(' ')
+
 /** AI도 기록도 알려 주지 않았을 때 한 단위의 시간(분) */
-const fallbackPace = (m: PlanMaterial) => (byItem(m) || m.unit === '강' ? 40 : m.unit === '쪽' ? 3 : m.unit === '일차' ? 40 : 5)
+export const fallbackPace = (m: PlanMaterial) => (byItem(m) || m.unit === '강' ? 40 : m.unit === '쪽' ? 3 : m.unit === '일차' ? 40 : 5)
 
 const REVIEW = '앞에서 공부한 범위'
 const PRACTICE = '가지고 있는 자료로 시간을 재고 풀기'
@@ -499,11 +514,21 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
   const until = (s: PlanSubject) => lastDay(s, options) ?? ''
 
   // AI가 정한 비율은 지키고, 총량은 실제로 남은 분량에 맞춘다. 반올림으로 밀리는 만큼 조금 넉넉하게 잡는다.
+  // 시험이 계획보다 늦으면 시험 전날까지의 공부하는 날 가운데 이 계획에 든 만큼만 넣는다.
+  const shareOf = (s: PlanSubject) => {
+    if (!examAfter(s, options)) return 1
+    let after = 0
+    for (let day = addDays(options.to, 1); day < s.examDate!; day = addDays(day, 1)) if (!isRest(data, day)) after++
+    return days.length / Math.max(1, days.length + after)
+  }
+  const quota = new Map<string, number>()
+  const given = (ref: string) => entries.filter((e) => e.materialId === brief.materials.get(ref)!.id).reduce((sum, e) => sum + e.plannedMinutes, 0)
   const scale = new Map<string, number>()
   for (const [ref, stock] of stocks) {
     const asked = answer.items.filter((i) => i.kind === 'learn' && i.ref === ref && brief.periods[i.period - 1]!.from <= until(subjectOf(ref))).reduce((sum, i) => sum + i.minutes, 0)
     const need = stock.need(perUnit(ref))
-    scale.set(ref, asked && need !== null ? (need * 1.1) / asked : 1)
+    if (need !== null) quota.set(ref, need * shareOf(subjectOf(ref)))
+    scale.set(ref, asked && need !== null ? (quota.get(ref)! * 1.1) / asked : 1)
   }
 
   const weeks = [...new Set(days.map((d) => weekOf(d.date)))]
@@ -650,6 +675,7 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
     const s = subjectOf(ref)
     const after = entries.filter((e) => e.materialId === m.id).map((e) => `${e.date} ${e.startTime}`).sort().at(-1) ?? ''
     for (const day of days.filter((d) => d.date > after.slice(0, 10) && d.date <= until(s))) {
+      if (examAfter(s, options) && given(ref) >= quota.get(ref)!) break
       const piece = stock.next(60, day.room, perUnit(ref))
       if (piece && add(day, s, m.title, piece, m.id, true)) piece.take()
       if (stock.empty()) break
@@ -679,22 +705,56 @@ function arrange(data: PlanData, options: PlanOptions, brief: Brief, answer: Ans
 
   const goals = [...brief.subjects.values()].map((s): PlanGoal => {
     const end = until(s)
-    const shortMinutes = Math.round([...stocks].filter(([ref]) => subjectOf(ref) === s).reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0))
+    const mine = [...stocks].filter(([ref]) => subjectOf(ref) === s)
+    const remaining = Math.round(mine.reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0))
+    const later = examAfter(s, options)
+    // 시험이 늦은 과목은 이 계획의 몫만 본다. 한 조각보다 작은 차이는 부족하다고 하지 않는다.
+    const behind = Math.round(mine.reduce((sum, [ref]) => sum + Math.max(0, (quota.get(ref) ?? 0) - given(ref)), 0))
+    const shortMinutes = !later ? remaining : behind >= SHORTEST ? Math.min(behind, remaining) : 0
     const from = prepFrom.get(s.id)
     return {
-      subjectId: s.id, examDate: s.examDate, until: end, shortMinutes,
+      subjectId: s.id, examDate: s.examDate, until: end, shortMinutes, laterMinutes: later ? remaining - shortMinutes : null,
       extraPerDay: shortMinutes ? up5(shortMinutes / Math.max(1, days.filter((d) => d.date <= end).length)) : 0,
       prepMinutes: from ? entries.filter((e) => e.subjectId === s.id && !e.materialId && e.date >= from).reduce((sum, e) => sum + e.plannedMinutes, 0) : null,
     }
   })
   const plan: PlanPreview = {
     entries: entries.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
-    summary: answer.summary, reasons: answer.reasons, dropped: answer.dropped,
+    summary: '', reasons: [], dropped: answer.dropped,
+    advice: [answer.summary, ...answer.reasons.map((r) => r.text)].map(methodOnly).filter(Boolean).slice(0, 6),
     leftovers: [...stocks].flatMap(([ref, stock]) => { const amount = stock.left(); return amount ? [{ materialId: brief.materials.get(ref)!.id, amount }] : [] }),
     lowFrequency: [...low].map(([subjectId, count]) => ({ subjectId, weeks: count })),
     shortProblemDays: problems.short, noCodingSubject: problems.missing, goals, heavy: heavyOf(data, options, entries),
   }
+  Object.assign(plan, explain(data, options, plan))
   return { plan, missing: missed, remaining: [...stocks].reduce((sum, [ref, stock]) => sum + (stock.need(perUnit(ref)) ?? 0), 0) }
+}
+
+const dayName = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`
+export const hours = (minutes: number) => [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)}시간`, (minutes % 60 || minutes < 60) && `${minutes % 60}분`].filter(Boolean).join(' ')
+
+/** 미리보기의 설명. 실제로 넣은 일정과 남은 분량만 쓰므로 계획과 어긋나지 않는다. */
+function explain(data: PlanData, options: PlanOptions, plan: PlanPreview): Pick<PlanPreview, 'summary' | 'reasons'> {
+  const sum = (entries: PlanEntry[]) => entries.reduce((n, e) => n + e.plannedMinutes, 0)
+  const short = plan.goals.filter((g) => g.shortMinutes > 0).length
+  const later = plan.goals.filter((g) => g.laterMinutes !== null).length
+  const reasons = plan.goals.flatMap((g) => {
+    const s = data.subjects.find((x) => x.id === g.subjectId)!
+    const mine = plan.entries.filter((e) => e.subjectId === s.id)
+    const left = plan.leftovers.flatMap((l) => { const m = data.materials.find((x) => x.id === l.materialId)!; return m.subjectId === s.id ? [`${clip(m.title, 60)} ${l.amount}`] : [] }).join(', ')
+    const why = [s.priority === 1 && '우선순위가 높아요.', s.examDate && `시험은 ${dayName(s.examDate)}이에요.`].filter(Boolean)
+    const what = mine.length ? `${mine.length}번, ${hours(sum(mine))}을 넣었어요.` : '넣은 일정이 없어요.'
+    const rest = g.laterMinutes !== null
+      ? left && `시험이 계획의 마지막 날(${dayName(options.to)})보다 늦어서, 이번 기간의 몫만 넣었어요. 이어서 할 분량은 ${left}이에요.`
+      : left ? `${dayName(g.until)}까지 넣지 못한 분량은 ${left}이에요.` : mine.some((e) => e.materialId) && '남은 분량을 모두 넣었어요.'
+    return [{ subjectId: s.id, text: [...why, what, rest].filter(Boolean).join(' ') }]
+  })
+  const summary = plan.entries.length ? [
+    `${dayName(plan.entries[0]!.date)}부터 ${dayName(plan.entries.at(-1)!.date)}까지 ${new Set(plan.entries.map((e) => e.date)).size}일 동안 ${hours(sum(plan.entries))}을 넣었어요.`,
+    short ? `${short}과목은 시간이 부족해요.` : '이 기간에 해야 할 분량은 모두 들어갔어요.',
+    later > 0 && `${later}과목은 시험이 이 계획보다 늦어서, 계획이 끝난 뒤에도 시험일까지 이어서 공부하면 돼요.`,
+  ].filter(Boolean).join(' ') : ''
+  return { summary, reasons }
 }
 
 // ───────── 저장하기 전의 검사 ─────────

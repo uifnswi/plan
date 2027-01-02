@@ -35,6 +35,8 @@ export function clock(seconds: number) {
   return h ? `${h}:${rest}` : rest
 }
 
+/** AI 매니저의 오늘. 서버와 같이 한국 시간으로 정한다. */
+export const koreaToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 export const addDays = (iso: string, n: number) => new Date(+utc(iso) + n * DAY).toISOString().slice(0, 10)
 /** 일요일 0 ~ 토요일 6 */
 export const weekdayOf = (iso: string) => utc(iso).getUTCDay()

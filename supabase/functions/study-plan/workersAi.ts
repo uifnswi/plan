@@ -17,6 +17,9 @@ export const MODELS: Record<string, Model> = {
 }
 export const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
 export const MAX_OUTPUT = 8000
+/** 시키는 말과 답의 모양. 전체 계획과 대화가 같은 호출을 쓴다. */
+export interface Prompt { name: string; system: string; schema: object; maxOutput: number; strict: boolean; /** 이보다 오래 걸리면 멈춘다(ms). */ timeout: number }
+export const PLAN_PROMPT: Prompt = { name: 'study_plan', system: INSTRUCTIONS, schema: ANSWER_SCHEMA, maxOutput: MAX_OUTPUT, strict: true, timeout: 120_000 }
 /** 무료 한도는 하루 10,000 Neurons. 같은 계정의 다른 사용과 반올림을 생각해 그 전에 멈춘다. */
 export const DAILY_NEURONS = 9000
 
@@ -30,15 +33,15 @@ export class AiError extends Error {
 
 export const neurons = (model: string, tokens: { input: number; output: number }) => Math.ceil((tokens.input * MODELS[model]!.input + tokens.output * MODELS[model]!.output) / 1_000_000)
 /** 부르기 전에 잡아 둘 최댓값. 한 글자를 한 토큰으로 센다. */
-export const mostNeurons = (model: string, brief: string) => neurons(model, { input: brief.length + INSTRUCTIONS.length + 1000, output: MAX_OUTPUT })
+export const mostNeurons = (model: string, brief: string, prompt = PLAN_PROMPT) => neurons(model, { input: brief.length + prompt.system.length + 1000, output: prompt.maxOutput })
 
 export interface Reply { content: unknown; input: number; output: number; neurons: number; finished: boolean }
 
-export function requestBody(model: string, brief: string) {
+export function requestBody(model: string, brief: string, prompt = PLAN_PROMPT) {
   return {
-    model, messages: [{ role: 'system', content: INSTRUCTIONS }, { role: 'user', content: brief }],
-    response_format: { type: 'json_schema', json_schema: { name: 'study_plan', strict: true, schema: ANSWER_SCHEMA } },
-    temperature: 0.3, max_tokens: MAX_OUTPUT, stream: false, ...MODELS[model]!.options,
+    model, messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: brief }],
+    response_format: { type: 'json_schema', json_schema: { name: prompt.name, strict: prompt.strict, schema: prompt.schema } },
+    temperature: 0.3, max_tokens: prompt.maxOutput, stream: false, ...MODELS[model]!.options,
   }
 }
 
@@ -53,8 +56,8 @@ export function errorOf(status: number, body: unknown): AiError {
   return new AiError('unavailable', status >= 500)
 }
 
-export async function askWorkersAi({ account, token, model, brief, send = fetch, timeout = 120_000 }: {
-  account: string; token: string; model: string; brief: string; send?: typeof fetch; timeout?: number
+export async function askWorkersAi({ account, token, model, brief, prompt = PLAN_PROMPT, send = fetch, timeout = prompt.timeout }: {
+  account: string; token: string; model: string; brief: string; prompt?: Prompt; send?: typeof fetch; timeout?: number
 }): Promise<Reply> {
   let response: Response
   let body: unknown
@@ -62,7 +65,7 @@ export async function askWorkersAi({ account, token, model, brief, send = fetch,
     response = await send(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1/chat/completions`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody(model, brief)),
+      body: JSON.stringify(requestBody(model, brief, prompt)),
     })
     body = await response.json().catch(() => null)
   } catch (error) {
@@ -76,6 +79,6 @@ export async function askWorkersAi({ account, token, model, brief, send = fetch,
   const known = Number.isInteger(input) && Number.isInteger(output)
   return {
     content: choice?.message?.content ?? null, finished: choice?.finish_reason !== 'length',
-    input: input ?? 0, output: output ?? 0, neurons: known ? neurons(model, { input: input!, output: output! }) : mostNeurons(model, brief),
+    input: input ?? 0, output: output ?? 0, neurons: known ? neurons(model, { input: input!, output: output! }) : mostNeurons(model, brief, prompt),
   }
 }

@@ -7,25 +7,10 @@ import { Field, TextInput } from '@/components/Field'
 import { SubjectShape } from '@/components/SubjectShape'
 import { TimePicker } from '@/components/TimePicker'
 import { useAiPlanStatus, useCreateAiPlan, useMaterials, useSaveAiPlan, useToday } from '@/data/hooks'
-import type { AiPlan, AiPlanReason, AiPlanRequest, NewTask, Project, Subject } from '@/data/types'
+import type { AiPlan, AiPlanRequest, NewTask, Project, Subject } from '@/data/types'
 import { addDays, clockTime, dateParts, duration, shortDate, weekStart } from '@/lib/date'
 import { notify } from '@/lib/notify'
-
-const messages: Record<AiPlanReason, string> = {
-  no_server: '예시 모드에서는 AI를 부르지 않아요. 계정으로 로그인하는 실제 서비스에서 쓸 수 있어요.',
-  key_required: 'AI가 아직 연결되지 않았어요. 아래의 ChatGPT에서 만들어 가져오기를 써 주세요.',
-  key_invalid: 'AI 연결 설정이 올바르지 않아요. 운영자가 Cloudflare 토큰을 확인해야 해요.',
-  limit: '오늘 쓸 수 있는 무료 AI 사용량을 다 썼어요. 유료로 넘어가지 않고, 한국 시간 오전 9시에 다시 쓸 수 있어요. 급하면 ChatGPT에서 만들어 가져올 수 있어요.',
-  running: '이미 계획을 만들고 있어요. 잠시 뒤에 다시 눌러 주세요.',
-  busy: 'AI를 쓰는 사람이 많아 지금은 답을 받지 못했어요. 잠시 뒤에 다시 시도해 주세요.',
-  timeout: 'AI의 답이 너무 오래 걸려 멈췄어요. 잠시 뒤에 다시 시도해 주세요.',
-  unavailable: 'AI 계획 기능에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
-  nothing: '계획할 과목이 없어요. 과목을 추가하거나 시험일을 확인해 주세요.',
-  no_room: '비어 있는 공부 시간이 없어요. 하루 공부 시간 한도나 시작 시각을 바꿔 주세요.',
-  bad_answer: 'AI의 답이 규칙에 맞지 않아 쓰지 않았어요. 다시 만들어 주세요.',
-  changed: '미리 본 뒤에 일정이나 진도가 바뀌어 저장하지 않았어요. 기존 일정은 그대로예요. 계획을 다시 만들어 주세요.',
-}
-const blocked: (AiPlanReason | null)[] = ['no_server', 'key_required']
+import { aiReasons, unusableReasons } from './aiReasons'
 
 export function AiPlanMaker({ project, subjects }: { project: Project; subjects: Subject[] }) {
   const today = useToday()
@@ -39,14 +24,14 @@ export function AiPlanMaker({ project, subjects }: { project: Project; subjects:
   const ended = project.endDate < today
   const valid = Boolean(from && startTime) && Number.isInteger(minutes) && minutes >= 30 && minutes <= 1440
   const reason = create.isError ? 'unavailable' : create.data?.reason ?? null
-  const unusable = blocked.includes(status?.reason ?? null)
+  const unusable = unusableReasons.includes(status?.reason ?? null)
   const forget = () => { setMade(null); create.reset() }
 
   return (
     <section aria-labelledby="ai-plan" className="mt-8">
       <h2 id="ai-plan" className="border-b border-ink pb-3 text-heading font-semibold">AI로 전체 계획 만들기</h2>
       {ended ? <p className="mt-4 text-muted">프로젝트 기간이 끝나 새 계획을 만들 수 없어요.</p>
-        : unusable ? <p className="mt-4">{messages[status!.reason!]}</p> : (
+        : unusable ? <p className="mt-4">{aiReasons[status!.reason!]}</p> : (
           <>
             <p className="mt-4 text-pretty text-muted">AI가 과목과 자료마다 시간을 나누고, 서버가 남은 쪽수와 강의, 기존 일정에 맞춰 {shortDate(project.endDate)}까지 날짜와 시각을 정해요. 승인하기 전에는 아무것도 저장하지 않아요.</p>
             <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15.5rem),1fr))] gap-3">
@@ -67,7 +52,7 @@ export function AiPlanMaker({ project, subjects }: { project: Project; subjects:
             {status && !status.reason && <p className="mt-1 text-caption text-muted">오늘 무료 사용량의 {Math.round(status.used * 100)}%를 썼어요.</p>}
           </>
         )}
-      {reason && !unusable && <p role="alert" className="mt-4 text-danger">{messages[reason]}</p>}
+      {reason && !unusable && <p role="alert" className="mt-4 text-danger">{aiReasons[reason]}</p>}
       {made && <AiPlanReview key={create.submittedAt} {...made} subjects={subjects} onClose={forget} />}
     </section>
   )
@@ -97,9 +82,14 @@ function AiPlanReview({ plan, request, subjects, onClose }: { plan: AiPlan; requ
       <p className="mt-1 text-muted">모두 {duration(total(plan.entries))}이에요. 기존 일정과 완료 기록은 그대로 둬요.</p>
       {(plan.summary || plan.reasons.length > 0) && (
         <div className="mt-5 border-y border-line py-4">
-          <p className="text-caption text-muted">AI가 쓴 설명이에요. 틀릴 수 있으니 아래 일정을 확인해 주세요.</p>
-          {plan.summary && <p className="mt-2">{plan.summary}</p>}
+          {plan.summary && <p>{plan.summary}</p>}
           {plan.reasons.length > 0 && <ul className="mt-2 space-y-1">{plan.reasons.map((r, i) => <li key={i}><b className="font-semibold">{nameOf(r.subjectId)}</b> {r.text}</li>)}</ul>}
+        </div>
+      )}
+      {plan.advice.length > 0 && (
+        <div className="mt-5">
+          <p className="text-caption text-muted">AI가 쓴 공부 방법이에요. 틀릴 수 있어요.</p>
+          <ul className="mt-1 space-y-1">{plan.advice.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
       {exams.length > 0 && (
@@ -108,7 +98,7 @@ function AiPlanReview({ plan, request, subjects, onClose }: { plan: AiPlan; requ
           <ul className="mt-1 space-y-1">
             {exams.map((g) => (
               <li key={g.subjectId}>
-                <b className="font-semibold">{nameOf(g.subjectId)}</b> {shortDate(g.examDate!)} 시험. {g.shortMinutes ? '시험 전에 다 끝내지 못하는 분량이 있어요.' : '남은 분량을 시험 전에 모두 넣었어요.'}
+                <b className="font-semibold">{nameOf(g.subjectId)}</b> {shortDate(g.examDate!)} 시험. {g.laterMinutes !== null ? `이 계획이 끝난 뒤의 시험이라 이번 기간의 몫만 넣었어요.${g.laterMinutes ? ` 남은 약 ${duration(g.laterMinutes)}은 시험일까지 이어서 공부하면 돼요.` : ''}` : g.shortMinutes ? '시험 전에 다 끝내지 못하는 분량이 있어요.' : '남은 분량을 시험 전에 모두 넣었어요.'}
                 {g.prepMinutes !== null && (g.prepMinutes ? ` 시험 직전 복습과 실전 연습은 ${duration(g.prepMinutes)}이에요.` : ' 빈 시간이 없어 시험 직전 복습을 넣지 못했어요.')}
               </li>
             ))}
@@ -138,7 +128,7 @@ function AiPlanReview({ plan, request, subjects, onClose }: { plan: AiPlan; requ
           </details>
         ))}
       </div>
-      {problem && <p role="alert" className="mt-5 text-danger">{messages[problem]}</p>}
+      {problem && <p role="alert" className="mt-5 text-danger">{aiReasons[problem]}</p>}
       <div className="mt-6 flex flex-wrap gap-2">
         <Button size="lg" disabled={save.isPending || problem === 'changed'} onClick={() => save.mutate({ request, entries: plan.entries }, {
           onSuccess: ({ reason }) => { if (!reason) { notify(`일정 ${plan.entries.length}개를 캘린더에 추가했어요.`); onClose() } },
