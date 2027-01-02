@@ -59,6 +59,20 @@ function datesIn(data: ChatData, today: string, request: string, history: Turn[]
   return [...own.slice(0, 8), ...useful.slice(-5)]
 }
 
+/** 바로 앞에서 시험일을 물었으면 그 과목. 물은 글에 과목이 없으면 그 앞의 사용자 말에서 찾고, 하나로 정할 수 없으면 null이다. */
+function examAsked(history: Turn[], subjects: PlanSubject[]): PlanSubject | null {
+  const last = history.at(-1)
+  if (last?.role !== 'assistant' || last.label) return null
+  const server = /^(.+?)의 (?:시험일이 아직|새 시험일이)/.exec(last.text)?.[1]
+  if (server) return subjects.find((s) => s.name === server) ?? null
+  if (!/시험/.test(last.text) || !/언제|며칠|날짜/.test(last.text) || !/\?|알려 ?주/.test(last.text)) return null
+  for (const text of [last.text, history.at(-2)?.role === 'user' ? history.at(-2)!.text : '']) {
+    const named = subjects.filter((s) => text.includes(s.name))
+    if (named.length) return named.length === 1 ? named[0]! : null
+  }
+  return null
+}
+
 /** AI에게 보낼 글. 계정 정보, 내부 ID, 일정 제목, 고정 일정의 제목과 시각은 넣지 않는다. */
 export function buildChatBrief(data: ChatData, today: string, request: string, history: Turn[], memory: string[]): ChatBrief {
   const plan = data as unknown as PlanData
@@ -98,8 +112,7 @@ export function buildChatBrief(data: ChatData, today: string, request: string, h
     history: history.slice(-RECENT).map((h) => ({ who: h.role === 'user' ? '사용자' : '도우미', text: clip(h.text, 300), ...(h.label ? { proposal: clip(h.label, 200), state: ({ pending: '승인 전', applied: '승인해서 반영함', undone: '되돌림' } as Record<string, string>)[h.status ?? ''] ?? '반영하지 않음' } : {}) })),
     request: clip(request, MAX_TEXT),
   }))
-  const asked = history.at(-1)?.role === 'assistant' ? /^(.+?)의 (?:시험일이 아직|새 시험일이)/.exec(history.at(-1)!.text)?.[1] : undefined
-  return { text, request, subjects, materials, tasks, dates, pending, askedExam: [...subjects.values()].find((s) => s.name === asked) ?? null, minutes: history.flatMap((h) => [...(h.role === 'user' ? readMinutes(h.text) : []), ...(h.ops ?? []).flatMap((o) => (o.op === 'limit' ? [o.minutes] : []))]) }
+  return { text, request, subjects, materials, tasks, dates, pending, askedExam: examAsked(history, [...subjects.values()]), minutes: history.flatMap((h) => [...(h.role === 'user' ? readMinutes(h.text) : []), ...(h.ops ?? []).flatMap((o) => (o.op === 'limit' ? [o.minutes] : []))]) }
 }
 
 const OPS = ['limit', 'rest', 'open', 'overdue', 'move', 'weight', 'focus', 'exam', 'goal', 'cancel', 'check', 'full_plan'] as const
@@ -233,7 +246,10 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   let rows = (Array.isArray(raw.ops) ? raw.ops : []).slice(0, 8) as Row[]
   const { project } = data
   const { request } = brief
-  const ask = (question: string) => { result.question ||= question }
+  let asked = false
+  const ask = (question: string) => { if (!result.question) { result.question = question; asked = true } }
+  /** 시험일은 서버가 과목 이름을 넣어 묻는다. AI가 쓴 질문으로 저장하면 다음 답에서 어느 과목인지 잃는다. */
+  const askExam = (question: string) => { if (!asked) { result.question = question; asked = true } }
   const names = () => [...brief.subjects.values()].map((s) => s.name).join(', ')
   const subjects = [...brief.subjects.values()]
   const number = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : null)
@@ -242,6 +258,8 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   const own = [...brief.dates.values()].filter((d) => d.own && !d.not)
   const refOf = (subject: PlanSubject) => [...brief.subjects].find(([, s]) => s === subject)![0]
 
+  // 시험일은 목표 설정으로 답해도 시험일 작업으로 읽는다.
+  rows = rows.map((r) => (r.op === 'goal' && r.field === 'examDate' ? { op: 'exam', ref: r.ref, when: r.when } : r))
   // ── 시험일이 바뀌었다는 말을 AI가 놓쳤는가. 날짜를 계산할 수 있는지는 아래에서 등록된 시험일로 확인한다.
   const wishes = readWishes(request, subjects.map((s) => s.name))
   const asking = /\?|까요?\s*$|뭐|무엇|어떻|어떤/.test(request)
@@ -250,7 +268,10 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   if (moved && !rows.some((r) => r.op === 'exam')) {
     if (rows.length || wishes.some((w) => !w.not)) { if (movedSubject) result.notes.push(examLeft(movedSubject.name)) }
     else if (!(result.reply && asking)) { rows = [{ op: 'exam', ...(movedSubject ? { ref: refOf(movedSubject) } : {}) }]; result.question = '' }
-  } else if (!rows.length && brief.askedExam && own.length === 1 && own[0]!.from === own[0]!.to) { rows = [{ op: 'exam', ref: refOf(brief.askedExam) }]; result.question = '' }
+  } else if (brief.askedExam && /\d/.test(request) && !(rows.length && rows.every((r) => r.op === 'exam')) && !/쉬|쉴|공부|시간|늘|줄|옮|비중|집중|취소|밀린|몰라|모르|정해지면/.test(request)) {
+    // 시험일을 물은 뒤 날짜만 답했다. 날짜를 읽지 못했으면 같은 과목의 시험일을 다시 묻는다.
+    rows = [{ op: 'exam' }]; result.question = ''
+  }
 
   // ── 어느 기간인가
   const written = (row: Record<string, unknown>): Dated | null => {
@@ -266,6 +287,13 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
     const near = own.filter((d) => overlaps(d, { from, to }))
     return all.find((d) => d.from === from && d.to === to) ?? (near.length === 1 ? near[0]! : null)
   }
+  // "이번 주말이랑 다음 주말"처럼 떨어진 기간은 따로 계산한다. 하나로 이으면 말하지 않은 날까지 들어간다.
+  rows = rows.flatMap((r) => {
+    const refs = [...new Set(String(r.when ?? '').match(/D\d+/g) ?? [])].filter((ref) => brief.dates.get(ref)?.not !== true && brief.dates.has(ref))
+    const list = refs.map((ref) => brief.dates.get(ref)!)
+    const apart = list.some((d, i) => d.weekdays || (i > 0 && (d.from > addDays(list[i - 1]!.to, 1) || d.from < list[i - 1]!.from)))
+    return refs.length > 1 && apart && ['limit', 'rest', 'open', 'weight', 'focus'].includes(String(r.op)) ? refs.map((when) => ({ ...r, when })) : [r]
+  })
   const dated = rows.filter((r) => ['limit', 'rest', 'open', 'overdue', 'move', 'weight', 'focus', 'exam'].includes(String(r.op)))
   const when = new Map(dated.map((r) => [r, written(r)]))
   // 이번 말의 기간이 하나뿐인데 앞선 기간을 골랐으면 이번 말을 따른다.
@@ -274,6 +302,19 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
   const missing = dated.filter((r) => !when.get(r) && (r.op !== 'exam' || !readShifts(request).length))
   if (unused.length === 1 && missing.length === 1) when.set(missing[0]!, unused[0]!)
   for (const r of missing) if (!when.get(r) && own.length === 1 && ['limit', 'rest', 'open', 'overdue', 'focus'].includes(String(r.op))) when.set(r, own[0]!)
+  // 비중의 기간이 비었거나 앞선 대화의 기간이면, 이번 말의 기간이 그 과목에도 걸리는지 본다. 걸리는데 비워 두면 프로젝트 전체가 바뀐다.
+  // 쉬기처럼 다른 일의 날짜였거나("내일은 쉬고 토익을 늘려 줘"), 날짜보다 앞에서 따로 끝난 말이거나, "계속"이라고 했으면 걸리지 않는다.
+  const said = own.length === 1 ? own[0]! : null
+  const shares = (r: Row) => r.op === 'weight' || r.op === 'focus'
+  const users = said ? rows.filter((r) => when.get(r) === said) : []
+  if (said && (!users.length || users.some(shares)) && !/앞으로|계속|쭉|평소/.test(request.replace(said.words, ''))) {
+    for (const r of rows.filter((x) => shares(x) && !when.get(x)?.own)) {
+      const name = subjectOf(r)?.name ?? ''
+      const [at, day] = [name ? request.indexOf(name) : -1, request.indexOf(said.words)]
+      const once = request.split(name).length <= 2
+      if (at < 0 || day < at || (once && users.some((u) => shares(u) && subjectOf(u)?.name === name)) || !/(?:고|며|지만|데)[\s,]/.test(request.slice(at, day))) when.set(r, said)
+    }
+  }
   /** 앞선 변경안에서 이어받을 기간. 이번 말에 날짜가 없을 때만 */
   const carried = (match: (op: Op) => boolean) => { const op = own.length ? undefined : brief.pending.find(match); const p = op && periodOf(op); return p ? { ...p, words: '', own: false } as Dated : null }
   /** 지난 날은 빼고 프로젝트 안으로 맞춘 기간 */
@@ -325,7 +366,7 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
       const base = mine[0] ?? (given.length === 1 ? given[0] : undefined)
       if (base) rest.delete(base)
       if (wish.others && except.length === 1 && !wish.names.length) emit(base, except[0]!, wish, true)
-      else for (const s of targets) { const own_ = mine.filter((r) => subjectOf(r) === s && r.others !== true); const parts = own_.filter((r) => brief.materials.has(String(r.ref))); for (const r of parts.length ? parts : [own_[0] ?? base]) emit(r, s, wish) }
+      else for (const s of targets) { const own_ = mine.filter((r) => subjectOf(r) === s && r.others !== true); const parts = own_.filter((r) => brief.materials.has(String(r.ref))); const all = use.filter((w) => w.names.includes(s.name)).length > 1 ? own_.slice(0, 1) : own_; for (const r of parts.length ? parts : all.length ? all : [base]) emit(r, s, wish) }
     }
     // "그 과목을 줄여 줘"처럼 이름이 없으면 대상만 AI가 고른 것을 쓴다.
     for (const wish of use.filter((w) => !w.names.length && !w.others && !w.all)) {
@@ -354,6 +395,8 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
     }
     rows = [...rows.filter((r) => !given.includes(r)), ...made]
   }
+  /** 기간을 말한 비중 작업. 나머지는 프로젝트 전체다. */
+  const timed = new Set<Op>()
   for (const row of rows) {
     const subject = subjectOf(row)
     const material = brief.materials.get(String(row.ref))
@@ -406,7 +449,7 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
         const p = when.get(row) ?? carried((o) => o === old || (o.op === 'focus' && o.subjectId === subject.id))
         const days = p ? range(p) : { from: today, to: project.endDate }
         if (!days) break
-        if (only && p && !others && !less) { result.ops.push({ op: 'focus', subjectId: subject.id, ...days }); break }
+        if (only && p && !others && !less) { const op: Op = { op: 'focus', subjectId: subject.id, ...days }; timed.add(op); result.ops.push(op); break }
         // 숫자를 말했을 때만 그 비율을 쓰고, 아니면 기본값이라고 밝힌다.
         const given = number(row.percent)
         const mine = readPercents(words)
@@ -415,32 +458,40 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
         // "조금 더"는 앞선 변경안의 비율에서 더한다.
         const more = said === null && /더|덜/.test(words) && old && Math.sign(old.percent) === sign ? Math.abs(old.percent) + (/조금|살짝|약간/.test(words) ? 10 : 20) : null
         const percent = Math.min(less ? 90 : 200, Math.max(5, said ?? more ?? usualPercent(words)))
-        const topic = say(row.topic, 30)
+        // 과목 이름은 단원이 아니다.
+        const topic = subject.name.includes(say(row.topic, 30)) ? '' : say(row.topic, 30)
         const review = !less && /복습|실전|모의고사|기출/.test(words)
-        result.ops.push({ op: 'weight', ...target, ...(topic && !others ? { topic } : {}), percent: percent * sign, ...(said === null ? { assumed: true } : {}), ...(others ? { others } : {}), ...(review ? { review } : {}), ...days })
+        const op: Op = { op: 'weight', ...target, ...(topic && !others ? { topic } : {}), percent: percent * sign, ...(said === null ? { assumed: true } : {}), ...(others ? { others } : {}), ...(review ? { review } : {}), ...days }
+        if (p) timed.add(op)
+        result.ops.push(op)
         break
       }
       case 'exam': {
+        // 말한 과목이 먼저이고, 날짜만 답했으면 바로 앞에서 물은 과목이다.
+        const subject = movedSubject ?? (brief.askedExam && !subjects.some((s) => request.includes(s.name)) ? brief.askedExam : subjectOf(row))
         if (!subject) { ask(`어느 과목의 시험을 말하는지 알려 주세요. 지금 과목은 ${josa(names(), '이에요')}.`); break }
         const shifts = readShifts(request)
         const p = when.get(row)
         const unknown = (why: string) => {
           // 시험 이야기는 배경이고 다른 요청이 있으면 그 요청을 먼저 계산한다.
           if (rows.some((r) => r.op === 'weight' || r.op === 'focus' || r.op === 'overdue')) result.notes.push(examLeft(subject.name))
-          else ask(why)
+          else askExam(why)
         }
+        /** 서버가 날짜를 정했으면 AI가 다시 물은 시험일은 쓰지 않는다. */
+        const set = (value: string) => { if (!asked && /시험/.test(result.question) && rows.every((r) => r.op === 'exam')) result.question = ''; result.ops.push({ op: 'goal', subjectId: subject.id, field: 'examDate', value }) }
         if (shifts.length && !p?.own) {
           if (!subject.examDate) unknown(`${subject.name}의 시험일이 아직 정해져 있지 않아요. 새 시험일이 며칠인지 알려 주세요.`)
-          else if (shifts.length > 1) ask(`${subject.name}의 새 시험일이 며칠인지 알려 주세요.`)
+          else if (shifts.length > 1) askExam(`${subject.name}의 새 시험일이 며칠인지 알려 주세요.`)
           else {
             const date = shifted(subject.examDate, shifts[0]!)
-            if (date <= today) ask(`그러면 ${subject.name}의 시험일이 ${dayName(date)}이라 이미 지났어요. 새 시험일이 며칠인지 알려 주세요.`)
-            else result.ops.push({ op: 'goal', subjectId: subject.id, field: 'examDate', value: date })
+            if (date <= today) askExam(`그러면 ${subject.name}의 시험일이 ${dayName(date)}이라 이미 지났어요. 새 시험일이 며칠인지 알려 주세요.`)
+            else set(date)
           }
           break
         }
-        if (!p?.own || p.from !== p.to || p.from <= today) { unknown(`${subject.name}의 새 시험일이 며칠인지 알려 주세요.`); break }
-        result.ops.push({ op: 'goal', subjectId: subject.id, field: 'examDate', value: p.from })
+        // "원래 2월 6일이었어"는 새 시험일이 아니다.
+        if (!p?.own || p.from !== p.to || p.from <= today || (own.length === 1 && /원래|기존|이었|였/.test(request))) { unknown(`${subject.name}의 새 시험일이 며칠인지 알려 주세요.`); break }
+        set(p.from)
         break
       }
       case 'goal': {
@@ -459,6 +510,33 @@ export function readReply(content: unknown, brief: ChatBrief, data: ChatData, to
       }
     }
   }
+
+  // ── 같은 요청을 두 번 계산하지 않는다. 기간이 있는 것과 없는 것이 겹치면 말한 기간만 남긴다.
+  type Share = Extract<Op, { op: 'weight' | 'focus' }>
+  const same = (a: Share, b: Share) => {
+    const [x, y] = [daysOf(a), daysOf(b)]
+    const both = x.filter((d) => y.includes(d)).length
+    if (a.subjectId !== b.subjectId || !both || both < Math.min(x.length, y.length)) return false
+    const equal = x.length === y.length
+    if (!equal && (wishes.length > 1 || request.split(subjects.find((s) => s.id === a.subjectId)!.name).length > 2)) return false
+    if (a.op === 'focus' || b.op === 'focus') return a.op === b.op || equal
+    const alike = (p?: string, q?: string) => p === q || (wishes.length <= 1 && (!p || !q))
+    return Boolean(a.others) === Boolean(b.others) && alike(a.materialId, b.materialId) && alike(a.topic, b.topic) && a.percent * b.percent > 0 && (a.percent === b.percent || Boolean(a.assumed) !== Boolean(b.assumed))
+  }
+  const join = (a: Share, b: Share): Share => {
+    const period = timed.has(a) !== timed.has(b) ? (timed.has(a) ? a : b) : daysOf(a).length >= daysOf(b).length ? a : b
+    const days = { from: period.from, to: period.to, weekdays: period.weekdays }
+    if (!days.weekdays) delete days.weekdays
+    const { weekdays: _, ...kept } = a.op === 'focus' ? a : b.op === 'focus' ? b : a.assumed && !b.assumed ? { ...a, ...b, assumed: undefined } : { ...b, ...a, assumed: a.assumed && b.assumed }
+    if ('assumed' in kept && !kept.assumed) delete kept.assumed
+    const joined = { ...kept, ...days } as Share
+    if (timed.has(period)) timed.add(joined)
+    return joined
+  }
+  result.ops = result.ops.reduce<Op[]>((list, op) => {
+    const i = op.op === 'weight' || op.op === 'focus' ? list.findIndex((o) => (o.op === 'weight' || o.op === 'focus') && same(o, op)) : -1
+    return i < 0 ? [...list, op] : list.map((o, n) => (n === i ? join(o as Share, op as Share) : o))
+  }, [])
 
   // ── 한 말 안에서 서로 어긋나는가. 넓은 기간 안의 하루를 따로 말한 것은 그 하루를 따른다.
   const clash = (a: Op, b: Op) => {
